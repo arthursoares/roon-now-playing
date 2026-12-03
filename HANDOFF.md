@@ -4,6 +4,8 @@ Continue on `research/roon-api-enhancements`. The branch starts from `810b881`. 
 
 Resume with “Continue the Roon Album Wall prototype from `HANDOFF.md` on `research/roon-api-enhancements`.”
 
+The design and compatibility follow-up is tracked in [issue #56](https://github.com/arthursoares/roon-now-playing/issues/56).
+
 Open `/preview/album-wall` for the native display comparison. Choose **Prototype → Live** and the Roon zone you want. **Original** uses the existing Album Wall for the same zone. The separate `/preview/roon` page is the earlier data mock.
 
 ## What works
