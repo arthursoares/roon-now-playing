@@ -20,6 +20,20 @@ const router = createRouter({
       name: 'screen-config',
       component: () => import('./views/ScreenConfigView.vue'),
     },
+    ...(import.meta.env.DEV || import.meta.env.VITE_ROON_ENHANCEMENTS_PREVIEW === 'true'
+      ? [
+        {
+          path: '/preview/roon',
+          name: 'roon-enhancements-preview',
+          component: () => import('./views/RoonEnhancementsPreview.vue'),
+        },
+        {
+          path: '/preview/album-wall',
+          name: 'album-wall-preview',
+          component: () => import('./views/AlbumWallPreview.vue'),
+        },
+      ]
+      : []),
   ],
 });
 

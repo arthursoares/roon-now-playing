@@ -20,6 +20,7 @@ import type {
   ServerRemoteSettingsMessage,
   DisplaySettings,
   ServerClientResetMessage,
+  QueueTrack,
 } from '@roon-screen-cover/shared';
 import { RoonClient } from './roon.js';
 import { ExternalSourceManager } from './externalSources.js';
@@ -46,6 +47,8 @@ interface ClientState {
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
   lockInteractions: boolean;
+  queueGeneration: number;
+  queueUnsubscribe: (() => void) | null;
 }
 
 function extractDeviceId(clientId: string): string {
@@ -118,6 +121,8 @@ export class WebSocketManager {
         userAgent,
         isAdmin,
         lockInteractions: false,
+        queueGeneration: 0,
+        queueUnsubscribe: null,
       };
       this.clients.set(ws, clientState);
 
@@ -157,6 +162,7 @@ export class WebSocketManager {
       ws.on('close', () => {
         logger.info('WebSocket connection closed');
         const state = this.clients.get(ws);
+        if (state) this.stopClientQueue(state);
         if (state?.clientId) {
           this.clientsById.delete(state.clientId);
         }
@@ -183,6 +189,7 @@ export class WebSocketManager {
       ws.on('error', (error: Error) => {
         logger.error(`WebSocket error: ${error.message}`);
         const state = this.clients.get(ws);
+        if (state) this.stopClientQueue(state);
         if (state?.clientId) {
           this.clientsById.delete(state.clientId);
         }
@@ -228,6 +235,7 @@ export class WebSocketManager {
         state: nowPlaying.state,
         track: nowPlaying.track,
         seek_position: nowPlaying.seek_position,
+        ...(nowPlaying.previous_track ? { previous_track: nowPlaying.previous_track } : {}),
       };
       this.broadcastToZoneSubscribers(nowPlaying.zone_id, message);
     });
@@ -261,6 +269,7 @@ export class WebSocketManager {
         state: nowPlaying.state,
         track: nowPlaying.track,
         seek_position: nowPlaying.seek_position,
+        ...(nowPlaying.previous_track ? { previous_track: nowPlaying.previous_track } : {}),
       };
       this.broadcastToZoneSubscribers(nowPlaying.zone_id, message);
     });
@@ -301,7 +310,7 @@ export class WebSocketManager {
 
       switch (message.type) {
         case 'subscribe':
-          this.handleSubscribe(clientState, message.zone_id);
+          this.handleSubscribe(clientState, message.zone_id, message.include_queue === true);
           break;
         case 'unsubscribe':
           this.handleUnsubscribe(clientState);
@@ -457,7 +466,8 @@ export class WebSocketManager {
     }
   }
 
-  private handleSubscribe(clientState: ClientState, zoneId: string): void {
+  private handleSubscribe(clientState: ClientState, zoneId: string, includeQueue: boolean): void {
+    this.stopClientQueue(clientState);
     clientState.subscribedZoneId = zoneId;
 
     // Find zone name from either Roon or external sources
@@ -482,6 +492,7 @@ export class WebSocketManager {
         state: nowPlaying.state,
         track: nowPlaying.track,
         seek_position: nowPlaying.seek_position,
+        ...(nowPlaying.previous_track ? { previous_track: nowPlaying.previous_track } : {}),
       });
     }
 
@@ -490,6 +501,10 @@ export class WebSocketManager {
       zone_id: zoneId,
       albums: this.albumHistoryStore?.get(zoneId) ?? [],
     });
+
+    if (includeQueue) {
+      this.startClientQueue(clientState, zoneId);
+    }
 
     // Notify admins about the update
     if (clientState.clientId) {
@@ -502,6 +517,7 @@ export class WebSocketManager {
 
   private handleUnsubscribe(clientState: ClientState): void {
     logger.info(`Client unsubscribed from zone: ${clientState.subscribedZoneId}`);
+    this.stopClientQueue(clientState);
     clientState.subscribedZoneId = null;
     clientState.subscribedZoneName = null;
 
@@ -512,6 +528,38 @@ export class WebSocketManager {
         client: this.getClientMetadata(clientState),
       });
     }
+  }
+
+  private startClientQueue(clientState: ClientState, zoneId: string): void {
+    const isRoonZone = this.roonClient?.getZones().some((zone) => zone.id === zoneId) ?? false;
+    if (!this.roonClient || !isRoonZone) {
+      this.sendQueue(clientState, zoneId, null);
+      return;
+    }
+
+    const generation = clientState.queueGeneration;
+    clientState.queueUnsubscribe = this.roonClient.subscribeQueue(zoneId, (tracks) => {
+      if (
+        clientState.queueGeneration !== generation ||
+        clientState.subscribedZoneId !== zoneId ||
+        !this.clients.has(clientState.ws)
+      ) return;
+      this.sendQueue(clientState, zoneId, tracks);
+    });
+  }
+
+  private stopClientQueue(clientState: ClientState): void {
+    clientState.queueGeneration++;
+    clientState.queueUnsubscribe?.();
+    clientState.queueUnsubscribe = null;
+  }
+
+  private sendQueue(clientState: ClientState, zoneId: string, tracks: QueueTrack[] | null): void {
+    this.sendToClient(clientState.ws, {
+      type: 'queue',
+      zone_id: zoneId,
+      tracks,
+    });
   }
 
   private sendToClient(ws: WebSocket, message: ServerMessage): void {

@@ -113,8 +113,36 @@ declare module 'node-roon-api-transport' {
     ): void;
   }
 
+  interface QueueItem {
+    queue_item_id: number;
+    length?: number;
+    image_key?: string;
+    one_line?: { line1: string };
+    two_line?: { line1: string; line2?: string };
+    three_line?: { line1: string; line2?: string; line3?: string };
+  }
+
+  interface QueueChange {
+    operation: 'insert' | 'remove';
+    index: number;
+    items?: QueueItem[];
+    count?: number;
+  }
+
+  interface QueueSubscription {
+    unsubscribe(callback?: (message?: unknown, body?: unknown) => void): void;
+  }
+
+  interface SubscribeQueueCallback {
+    (
+      cmd: string,
+      data?: { items?: QueueItem[]; changes?: QueueChange[] }
+    ): void;
+  }
+
   class RoonApiTransport {
     subscribe_zones(callback: SubscribeZonesCallback): void;
+    subscribe_queue(zone_or_output: Zone | Output | string, max_item_count: number, callback: SubscribeQueueCallback): QueueSubscription;
     get_zones(callback: (error: Error | null, zones: Zone[]) => void): void;
     control(zone_or_output: Zone | Output | string, control: 'play' | 'pause' | 'playpause' | 'stop' | 'previous' | 'next', callback?: (error: Error | null) => void): void;
     seek(zone_or_output: Zone | Output | string, how: 'relative' | 'absolute', seconds: number, callback?: (error: Error | null) => void): void;

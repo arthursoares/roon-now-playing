@@ -46,6 +46,41 @@ const galleryHistory: RecentAlbum[] = Array.from({ length: 12 }, (_, index) => (
 }));
 
 describe('AlbumWallLayout', () => {
+  it.each([false, true])('only renders playback extras and previous track for Album Wall (galleryOnly: %s)', (galleryOnly) => {
+    const host = document.createElement('div');
+    const app = createApp({
+      render: () => h(AlbumWallLayout, {
+        track,
+        previousTrack: { title: 'The Previous Track', artist: 'Previous Artist' },
+        state: 'playing',
+        isPlaying: true,
+        progress: 25,
+        currentTime: '1:00',
+        duration: '4:00',
+        artworkUrl: null,
+        zoneName: 'Living Room',
+        background: 'black',
+        galleryOnly,
+      }, {
+        'playback-extras': () => h('p', { class: 'test-extras' }, 'Up Next'),
+      }),
+    });
+
+    app.mount(host);
+
+    const extras = host.querySelector('.album-wall-prototype .now-playing-copy .test-extras');
+    expect(extras?.textContent ?? null).toBe(galleryOnly ? null : 'Up Next');
+    const previous = host.querySelector('.previous-track');
+    if (galleryOnly) {
+      expect(previous).toBeNull();
+    } else {
+      expect(previous?.textContent).toContain('The Previous Track');
+      expect(previous?.compareDocumentPosition(host.querySelector('h1')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+
+    app.unmount();
+  });
+
   it('keeps the current track as the hero and shows prior albums in server order', () => {
     const host = document.createElement('div');
     const app = createApp({

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type {
   BackgroundType,
   PlaybackState,
+  PreviousTrack,
   RecentAlbum,
   Track,
 } from '@roon-screen-cover/shared';
@@ -16,6 +17,7 @@ import { calculateAlbumGalleryGeometry } from '../utils/albumGallery';
 
 const props = withDefaults(defineProps<{
   track: Track | null;
+  previousTrack?: PreviousTrack | null;
   state: PlaybackState;
   isPlaying: boolean;
   progress: number;
@@ -182,7 +184,10 @@ function markArtworkFailed(album: RecentAlbum): void {
   <component
     :is="rootComponent"
     v-bind="rootBindings"
-    :class="galleryOnly ? 'album-gallery-layout' : 'album-wall-layout'"
+    :class="[
+      galleryOnly ? 'album-gallery-layout' : 'album-wall-layout',
+      { 'album-wall-prototype': !galleryOnly && $slots['playback-extras'] },
+    ]"
   >
     <main
       ref="galleryViewportRef"
@@ -246,6 +251,12 @@ function markArtworkFailed(album: RecentAlbum): void {
         </div>
 
         <div class="now-playing-copy">
+          <p v-if="track && previousTrack" class="previous-track">
+            <span class="eyebrow">Previous</span>
+            <span class="previous-track-name" :title="`${previousTrack.title} · ${previousTrack.artist}`">
+              {{ previousTrack.title }} · {{ previousTrack.artist }}
+            </span>
+          </p>
           <p class="eyebrow">{{ isPlaying ? 'Now playing' : state === 'paused' ? 'Paused' : 'Selected' }}</p>
           <template v-if="track">
             <h1 :title="track.title">{{ track.title }}</h1>
@@ -264,44 +275,53 @@ function markArtworkFailed(album: RecentAlbum): void {
             <p>Your recent albums will gather here as you listen.</p>
           </div>
           <p class="zone">{{ zoneName }}</p>
+          <slot name="playback-extras" />
         </div>
       </section>
 
-      <section v-if="!galleryOnly" class="history" aria-label="Recently played albums">
-        <header>
-          <p class="eyebrow">Recently played</p>
-          <p v-if="previousAlbums.length" class="history-count">{{ previousAlbums.length }}</p>
-        </header>
+      <section
+        v-if="!galleryOnly"
+        class="history"
+        :aria-label="$slots['history-content'] ? 'Roon profile listening history' : 'Recently played albums'"
+      >
+        <slot name="history-header">
+          <header>
+            <p class="eyebrow">Recently played</p>
+            <p v-if="previousAlbums.length" class="history-count">{{ previousAlbums.length }}</p>
+          </header>
+        </slot>
 
-        <div v-if="previousAlbums.length" class="album-grid">
-          <article
-            v-for="album in previousAlbums"
-            :key="album.id"
-            class="album-card"
-            :title="`${album.album} — ${album.artist}`"
-          >
-            <div class="album-cover-frame">
-              <img
-                v-if="recentArtworkUrl(album) && failedArtworkKeys.get(album.id) !== album.artwork_key"
-                :src="recentArtworkUrl(album)!"
-                :alt="`${album.album} by ${album.artist}`"
-                class="album-cover"
-                loading="eager"
-                @error="markArtworkFailed(album)"
-              />
-              <div v-else class="cover-placeholder" aria-hidden="true"><span>♪</span></div>
-            </div>
-            <div class="album-copy">
-              <p class="album-name">{{ album.album }}</p>
-              <p class="album-artist">{{ album.artist }}</p>
-            </div>
-          </article>
-        </div>
+        <slot name="history-content">
+          <div v-if="previousAlbums.length" class="album-grid">
+            <article
+              v-for="album in previousAlbums"
+              :key="album.id"
+              class="album-card"
+              :title="`${album.album} — ${album.artist}`"
+            >
+              <div class="album-cover-frame">
+                <img
+                  v-if="recentArtworkUrl(album) && failedArtworkKeys.get(album.id) !== album.artwork_key"
+                  :src="recentArtworkUrl(album)!"
+                  :alt="`${album.album} by ${album.artist}`"
+                  class="album-cover"
+                  loading="eager"
+                  @error="markArtworkFailed(album)"
+                />
+                <div v-else class="cover-placeholder" aria-hidden="true"><span>♪</span></div>
+              </div>
+              <div class="album-copy">
+                <p class="album-name">{{ album.album }}</p>
+                <p class="album-artist">{{ album.artist }}</p>
+              </div>
+            </article>
+          </div>
 
-        <div v-else class="empty-history">
-          <span class="empty-mark">◎</span>
-          <p>{{ track ? 'More albums will appear as the music continues.' : 'Play an album to begin your wall.' }}</p>
-        </div>
+          <div v-else class="empty-history">
+            <span class="empty-mark">◎</span>
+            <p>{{ track ? 'More albums will appear as the music continues.' : 'Play an album to begin your wall.' }}</p>
+          </div>
+        </slot>
       </section>
     </main>
   </component>
@@ -413,6 +433,20 @@ function markArtworkFailed(album: RecentAlbum): void {
 
 .now-playing-copy {
   min-width: 0;
+}
+
+.previous-track {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0 clamp(0.65rem, 1.1vw, 1.5rem);
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.6));
+}
+
+.previous-track-name {
+  overflow: hidden;
+  font-size: calc(clamp(0.8rem, 0.95vw, 1.65rem) * var(--font-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .eyebrow {
@@ -656,6 +690,23 @@ h1 {
   .history { margin-top: 2.5rem; }
   .album-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
+}
+
+.album-wall-prototype .album-wall-content {
+  grid-template-columns: minmax(0, 1.65fr) minmax(16rem, 0.85fr);
+  overflow: auto;
+}
+
+.album-wall-prototype .hero {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+}
+
+@media (max-width: 1050px), (max-aspect-ratio: 6/5) {
+  .album-wall-prototype .album-wall-content:not(.album-gallery-content) {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    overflow: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -18,6 +18,14 @@ import { AlbumHistoryStore } from './albumHistory.js';
 import { CodexAuthService } from './codexAuth.js';
 import { createCodexAccountRouter } from './routes/codex.js';
 import { CodexFactsService } from './codexFacts.js';
+import {
+  createProfileHistoryPreviewRouter,
+  isProfileHistoryPreviewEnabled,
+} from './routes/profileHistoryPreview.js';
+import {
+  createRoonLibraryDetailsPreviewRouter,
+  isRoonLibraryDetailsPreviewEnabled,
+} from './routes/roonLibraryDetailsPreview.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,6 +90,19 @@ async function main(): Promise<void> {
   app.use('/api', createFactsRouter({ codexFacts }));
   app.use('/api/sources', createSourcesRouter(externalSourceManager, sourcesConfigStore));
   app.use('/api/codex', createCodexAccountRouter({ service: codexAuth, generationEnabled: !!codexFacts }));
+  if (isProfileHistoryPreviewEnabled(HOST)) {
+    app.use('/api/preview/roon/profile-history', createProfileHistoryPreviewRouter());
+  }
+  const libraryPreviewSdkPath = process.env.ROON_PREVIEW_LIBRARY_SDK;
+  if (
+    roonClient &&
+    isRoonLibraryDetailsPreviewEnabled(HOST, libraryPreviewSdkPath)
+  ) {
+    app.use('/api/preview/roon/library-details', createRoonLibraryDetailsPreviewRouter({
+      roonClient,
+      sdkPath: libraryPreviewSdkPath!,
+    }));
+  }
 
   // Zones endpoint
   app.get('/api/zones', (_req, res) => {

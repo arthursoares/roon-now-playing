@@ -137,6 +137,7 @@ describe('useWebSocket album history', () => {
       type: 'now_playing',
       zone_id: 'zone-b',
       state: 'playing',
+      previous_track: { title: 'Previous office track', artist: 'Artist' },
       track: {
         title: 'Office Track',
         artist: 'Artist',
@@ -148,6 +149,7 @@ describe('useWebSocket album history', () => {
     });
     socket.receive({ type: 'album_history', zone_id: 'zone-b', albums: [officeAlbum] });
     expect(state.value.nowPlaying?.track?.title).toBe('Office Track');
+    expect(state.value.nowPlaying?.previous_track?.title).toBe('Previous office track');
     expect(state.value.albumHistory).toEqual([officeAlbum]);
   });
 
@@ -160,6 +162,71 @@ describe('useWebSocket album history', () => {
     expect(onRemoteSettings).toHaveBeenCalledWith(expect.objectContaining({
       lockInteractions: false,
     }));
+  });
+
+  it('subscribes without registering or changing display preferences in preview mode', () => {
+    app?.unmount();
+    localStorage.clear();
+
+    app = createApp(defineComponent({
+      setup() {
+        subscribeToZone = useWebSocket({ registerClient: false }).subscribeToZone;
+        return () => h('div');
+      },
+    }));
+    app.mount(document.createElement('div'));
+
+    const socket = MockWebSocket.instances[MockWebSocket.instances.length - 1];
+    socket.onopen?.();
+    subscribeToZone('preview-zone', 'Office');
+
+    expect(socket.send.mock.calls).toEqual([[JSON.stringify({ type: 'subscribe', zone_id: 'preview-zone' })]]);
+    expect(localStorage.getItem('roon-screen-cover:device-id')).toBeNull();
+  });
+
+  it('requests a queue only when enabled and drops updates from the previous zone', () => {
+    app?.unmount();
+    app = createApp(defineComponent({
+      setup() {
+        const socket = useWebSocket({ registerClient: false, includeQueue: true });
+        state = socket.state;
+        subscribeToZone = socket.subscribeToZone;
+        return () => h('div');
+      },
+    }));
+    app.mount(document.createElement('div'));
+
+    const socket = MockWebSocket.instances[MockWebSocket.instances.length - 1];
+    const tracks = [{ title: 'Next Track', artist: 'Artist', duration_seconds: 180 }];
+    subscribeToZone('zone-a');
+    expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({
+      type: 'subscribe', zone_id: 'zone-a', include_queue: true,
+    }));
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks });
+    expect(state.value.queueTracks).toEqual(tracks);
+
+    subscribeToZone('zone-b');
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks });
+    expect(state.value.queueTracks).toBeNull();
+    socket.receive({ type: 'queue', zone_id: 'zone-b', tracks: [] });
+    expect(state.value.queueTracks).toEqual([]);
+  });
+
+  it('does not reconnect when the route closes its WebSocket', () => {
+    vi.useFakeTimers();
+    try {
+      const socket = MockWebSocket.instances[0];
+      socket.close.mockImplementation(() => socket.onclose?.());
+
+      app?.unmount();
+      app = null;
+      vi.advanceTimersByTime(1000);
+
+      expect(socket.close).toHaveBeenCalledOnce();
+      expect(MockWebSocket.instances).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('clears the interaction lock when the server resets the client', () => {

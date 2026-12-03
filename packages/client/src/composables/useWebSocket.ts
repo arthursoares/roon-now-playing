@@ -6,6 +6,7 @@ import type {
   ClientMetadataMessage,
   Zone,
   NowPlaying,
+  QueueTrack,
   LayoutType,
   FontType,
   BackgroundType,
@@ -22,6 +23,7 @@ export interface WebSocketState {
   friendlyName: string | null;
   zones: Zone[];
   nowPlaying: NowPlaying | null;
+  queueTracks: QueueTrack[] | null;
   albumHistory: RecentAlbum[];
   // Admin-only state
   clients: ClientMetadata[];
@@ -47,6 +49,8 @@ const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
 
 export interface UseWebSocketOptions {
   isAdmin?: boolean;
+  registerClient?: boolean;
+  includeQueue?: boolean;
   layout?: Ref<LayoutType>;
   font?: Ref<FontType>;
   background?: Ref<BackgroundType>;
@@ -66,7 +70,7 @@ export interface UseWebSocketOptions {
 }
 
 export function useWebSocket(options: UseWebSocketOptions = {}) {
-  const clientId = useClientId();
+  const clientId = options.registerClient === false ? '' : useClientId();
 
   const state = ref<WebSocketState>({
     connected: false,
@@ -75,6 +79,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     friendlyName: null,
     zones: [],
     nowPlaying: null,
+    queueTracks: null,
     albumHistory: [],
     clients: [],
     displaySettings: { ...DEFAULT_DISPLAY_SETTINGS },
@@ -93,7 +98,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
   }
 
   function sendMetadata(): void {
-    if (ws?.readyState !== WebSocket.OPEN) return;
+    if (!clientId || ws?.readyState !== WebSocket.OPEN) return;
 
     const metadata: ClientMetadataMessage = {
       type: 'client_metadata',
@@ -136,6 +141,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     ws.onclose = () => {
       console.log('[WS] Disconnected');
       state.value.connected = false;
+      state.value.queueTracks = null;
       ws = null;
       scheduleReconnect();
     };
@@ -172,6 +178,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
         case 'connection':
           state.value.roonConnected = message.roon_connected;
           state.value.roonEnabled = message.roon_enabled ?? true;
+          if (!message.roon_connected) state.value.queueTracks = null;
           if (message.friendly_name) {
             state.value.friendlyName = message.friendly_name;
           }
@@ -187,6 +194,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
               zone_id: message.zone_id,
               state: message.state,
               track: message.track,
+              ...(message.previous_track ? { previous_track: message.previous_track } : {}),
               seek_position: message.seek_position,
             };
           }
@@ -195,6 +203,12 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
         case 'album_history':
           if (message.zone_id === subscribedZoneId) {
             state.value.albumHistory = [...message.albums];
+          }
+          break;
+
+        case 'queue':
+          if (options.includeQueue && message.zone_id === subscribedZoneId) {
+            state.value.queueTracks = message.tracks;
           }
           break;
 
@@ -276,10 +290,15 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     if (subscribedZoneId !== zoneId) {
       state.value.nowPlaying = null;
       state.value.albumHistory = [];
+      state.value.queueTracks = null;
     }
     subscribedZoneId = zoneId;
     subscribedZoneName = zoneName || null;
-    send({ type: 'subscribe', zone_id: zoneId });
+    send({
+      type: 'subscribe',
+      zone_id: zoneId,
+      ...(options.includeQueue ? { include_queue: true } : {}),
+    });
     // Update metadata to reflect zone change
     sendMetadata();
   }
@@ -289,6 +308,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     subscribedZoneName = null;
     state.value.nowPlaying = null;
     state.value.albumHistory = [];
+    state.value.queueTracks = null;
     send({ type: 'unsubscribe' });
     // Update metadata to reflect zone change
     sendMetadata();
@@ -304,6 +324,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
       reconnectTimeout = null;
     }
     if (ws) {
+      ws.onclose = null;
       ws.close();
       ws = null;
     }

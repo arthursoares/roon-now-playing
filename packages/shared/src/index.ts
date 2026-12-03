@@ -13,6 +13,8 @@ export interface Track {
   artwork_key: string | null;
 }
 
+export type PreviousTrack = Pick<Track, 'title' | 'artist'>;
+
 // Playback state
 export type PlaybackState = 'playing' | 'paused' | 'stopped';
 
@@ -22,6 +24,7 @@ export interface NowPlaying {
   state: PlaybackState;
   track: Track | null;
   seek_position: number;
+  previous_track?: PreviousTrack;
 }
 
 // Layout options
@@ -267,6 +270,7 @@ Return only a JSON array of strings, one fact per string, with 1-2 sentences per
 export interface ClientSubscribeMessage {
   type: 'subscribe';
   zone_id: string;
+  include_queue?: boolean;
 }
 
 export interface ClientUnsubscribeMessage {
@@ -285,6 +289,7 @@ export interface ServerNowPlayingMessage {
   state: PlaybackState;
   track: Track | null;
   seek_position: number;
+  previous_track?: PreviousTrack;
 }
 
 export interface ServerSeekMessage {
@@ -293,12 +298,43 @@ export interface ServerSeekMessage {
   seek_position: number;
 }
 
+export interface QueueTrack {
+  title: string;
+  artist: string;
+  duration_seconds?: number;
+}
+
+export interface ServerQueueMessage {
+  type: 'queue';
+  zone_id: string;
+  tracks: QueueTrack[] | null;
+}
+
 export interface RecentAlbum {
   id: string;
   artist: string;
   album: string;
   artwork_key: string | null;
   last_played_at: number;
+}
+
+export interface ProfileHistoryEvent {
+  playedAt: string;
+  artist: string;
+  title: string;
+  album?: string;
+}
+
+export interface ProfileHistorySnapshot {
+  capturedAt: string;
+  profileLabel?: string;
+  events: ProfileHistoryEvent[];
+}
+
+export interface LibraryDetails {
+  albumRating: number | null;
+  ratingSource: 'profile' | 'album' | null;
+  trackHeart: 'favorite' | 'none' | 'banned' | null;
 }
 
 export const ALBUM_HISTORY_LIMIT = 12;
@@ -488,6 +524,7 @@ export type ServerMessage =
   | ServerZonesMessage
   | ServerNowPlayingMessage
   | ServerSeekMessage
+  | ServerQueueMessage
   | ServerAlbumHistoryMessage
   | ServerErrorMessage
   | ServerConnectionMessage

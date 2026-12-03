@@ -1,6 +1,12 @@
 import { ref, computed, watch, onUnmounted } from 'vue';
 import type { NowPlaying } from '@roon-screen-cover/shared';
 
+export function formatTime(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export function useNowPlaying(nowPlaying: () => NowPlaying | null) {
   const interpolatedSeek = ref(0);
   let interpolationInterval: number | null = null;
@@ -28,12 +34,6 @@ export function useNowPlaying(nowPlaying: () => NowPlaying | null) {
     if (!key) return null;
     return `/api/artwork/${key}`;
   });
-
-  function formatTime(seconds: number): string {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  }
 
   function syncWithServer(serverPosition: number): void {
     lastSyncTime = Date.now();
