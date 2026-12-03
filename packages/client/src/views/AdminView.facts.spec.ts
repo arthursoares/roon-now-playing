@@ -46,9 +46,25 @@ describe('facts model defaults', () => {
   it('recommends Luna, no reasoning, and a small output budget for new OpenAI selections', async () => {
     await mount();
     await select('provider', 'openai');
-    expect(value('model')).toBe('gpt-5.6-luna');
+    expect(value('model')).toBe('gpt-6-luna');
+    expect(host.querySelector('#model option[value="gpt-6-luna"]')?.textContent?.trim()).toBe('gpt-6-luna (recommended)');
     expect(value('openaiReasoningEffort')).toBe('none');
     expect(value('maxOutputTokens')).toBe('2048');
+  });
+
+  it('keeps a saved subscription model visible and offers GPT-5.5 only as a new API choice', async () => {
+    config = { ...config, provider: 'codex', model: 'gpt-5.5' };
+    await mount();
+    const savedOption = () => host.querySelector('#model option[value="gpt-5.5"]');
+    expect(value('model')).toBe('gpt-5.5');
+    expect(savedOption()?.textContent?.trim()).toBe('gpt-5.5 (saved model)');
+
+    await select('model', 'gpt-6.2-sol');
+    expect(value('model')).toBe('gpt-6.2-sol');
+    expect(savedOption()).toBeNull();
+
+    await select('provider', 'openai');
+    expect(savedOption()?.textContent?.trim()).toBe('gpt-5.5');
   });
 
   it('preserves a saved Astra model/cap and recommends compatible reasoning', async () => {
@@ -71,7 +87,7 @@ describe('facts model defaults', () => {
     const input = host.querySelector<HTMLInputElement>('#maxOutputTokens')!;
     input.value = '12345';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    await select('model', 'gpt-5.6-luna');
+    await select('model', 'gpt-6-luna');
     expect(value('openaiReasoningEffort')).toBe('none');
     expect(value('maxOutputTokens')).toBe('12345');
   });
@@ -99,7 +115,7 @@ describe('facts model defaults', () => {
     app.unmount();
     await mount();
     await select('provider', 'openai');
-    expect(value('model')).toBe('gpt-5.6-luna');
+    expect(value('model')).toBe('gpt-6-luna');
     expect(value('openaiReasoningEffort')).toBe('none');
   });
 

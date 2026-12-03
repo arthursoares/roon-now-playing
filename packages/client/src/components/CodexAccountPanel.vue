@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { CodexAccountStatus, CodexCapabilities } from '@roon-screen-cover/shared';
+import {
+  validateCodexAuthorizationUrl,
+  type CodexAccountStatus,
+  type CodexCapabilities,
+  type CodexLoginMethod,
+} from '@roon-screen-cover/shared';
 
 const DEVICE_VERIFICATION_URL = 'https://auth.openai.com/codex/device';
 const POLL_INTERVAL_MS = 2_000;
@@ -11,6 +16,7 @@ const capabilities = ref<CodexCapabilities | null>(null);
 const accountStatus = ref<CodexAccountStatus | null>(null);
 const message = ref<string | null>(null);
 const busyAction = ref<'login' | 'cancel' | 'logout' | null>(null);
+const startingLoginMethod = ref<CodexLoginMethod | null>(null);
 const codeCopied = ref(false);
 
 let mounted = false;
@@ -22,12 +28,21 @@ let mutationController: AbortController | null = null;
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 const enabled = computed(() => capabilities.value?.enabled === true);
-const safeVerificationUrl = computed(() =>
-  accountStatus.value?.login?.verificationUrl === DEVICE_VERIFICATION_URL
+const isBrowserLogin = computed(() => accountStatus.value?.login?.method === 'browser');
+const pendingUserCode = computed(() => {
+  const login = accountStatus.value?.login;
+  return login && login.method !== 'browser' ? login.userCode : null;
+});
+const safeVerificationUrl = computed(() => {
+  const login = accountStatus.value?.login;
+  return login && login.method !== 'browser' && login.verificationUrl === DEVICE_VERIFICATION_URL
     ? DEVICE_VERIFICATION_URL
-    : null,
-);
-
+    : null;
+});
+const safeAuthorizationUrl = computed(() => {
+  const login = accountStatus.value?.login;
+  return login?.method === 'browser' ? validateCodexAuthorizationUrl(login.authorizationUrl) : null;
+});
 function errorMessage(payload: unknown, fallback: string): string {
   if (payload && typeof payload === 'object') {
     const candidate = payload as { message?: unknown; error?: unknown };
@@ -77,6 +92,7 @@ function resetRequests(): void {
   mutationController?.abort();
   mutationController = null;
   busyAction.value = null;
+  startingLoginMethod.value = null;
   clearCopiedState();
 }
 
@@ -124,7 +140,7 @@ watch(() => props.active, active => { if (active) startPolling(); else stopPolli
 async function mutateAccount(
   action: 'login' | 'cancel' | 'logout',
   url: string,
-  body: Record<string, never> | { loginId: string },
+  body: Record<string, never> | { loginId: string } | { method: CodexLoginMethod },
 ): Promise<void> {
   if (busyAction.value) return;
 
@@ -162,13 +178,15 @@ async function mutateAccount(
     if (mutationController === controller) mutationController = null;
     if (mounted && requestEpoch === epoch) {
       busyAction.value = null;
+      startingLoginMethod.value = null;
       startPolling(false);
     }
   }
 }
 
-function beginLogin(): void {
-  void mutateAccount('login', '/api/codex/login', {});
+function beginLogin(method: CodexLoginMethod): void {
+  startingLoginMethod.value = method;
+  void mutateAccount('login', '/api/codex/login', method === 'browser' ? { method } : {});
 }
 
 function cancelLogin(): void {
@@ -181,7 +199,7 @@ function logout(): void {
 }
 
 async function copyUserCode(): Promise<void> {
-  const code = accountStatus.value?.login?.userCode;
+  const code = pendingUserCode.value;
   if (!code) return;
   try {
     await navigator.clipboard.writeText(code);
@@ -244,7 +262,7 @@ onBeforeUnmount(() => {
   <section v-if="enabled" class="codex-account-panel" aria-labelledby="codex-account-title">
     <header>
       <h2 id="codex-account-title">ChatGPT account</h2>
-      <p>Connect an account with a code you approve on another device.</p>
+      <p>Connect a ChatGPT subscription. This is separate from using an OpenAI API key.</p>
     </header>
 
     <p class="availability-note">
@@ -259,29 +277,56 @@ onBeforeUnmount(() => {
 
       <div v-else-if="accountStatus.state === 'signed-out'" class="account-state">
         <p>No ChatGPT account is connected.</p>
-        <button type="button" class="primary-button" :disabled="busyAction !== null" @click="beginLogin">
-          {{ busyAction === 'login' ? 'Starting…' : 'Connect ChatGPT' }}
-        </button>
+        <div class="login-options">
+          <div class="login-option">
+            <button type="button" class="primary-button" :disabled="busyAction !== null" @click="beginLogin('device')">
+              {{ startingLoginMethod === 'device' ? 'Starting…' : 'Connect with a device code' }}
+            </button>
+            <p>Approve a code on any phone or computer. Use this for Docker and remote servers.</p>
+          </div>
+          <div class="login-option">
+            <button type="button" class="secondary-button" :disabled="busyAction !== null" @click="beginLogin('browser')">
+              {{ startingLoginMethod === 'browser' ? 'Starting…' : 'Sign in with browser' }}
+            </button>
+            <p>Use a browser on the computer running Codex directly so it can reach the local callback.</p>
+          </div>
+        </div>
       </div>
 
       <div v-else-if="accountStatus.state === 'signing-in' && accountStatus.login" class="account-state pending-state">
         <p class="waiting-label" role="status">Waiting for approval</p>
-        <p>Open the verification page on a phone or laptop, then enter this code:</p>
-        <div class="device-code-row">
-          <code class="device-code">{{ accountStatus.login.userCode }}</code>
-          <button type="button" class="secondary-button" :disabled="busyAction !== null" @click="copyUserCode">
-            {{ codeCopied ? 'Copied' : 'Copy code' }}
-          </button>
-        </div>
-        <a
-          v-if="safeVerificationUrl"
-          :href="safeVerificationUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="verification-link"
-        >Open ChatGPT verification</a>
-        <p v-else class="account-message" role="alert">The server returned an unrecognized verification address.</p>
-        <p class="deadline">This attempt ends around {{ attemptDeadline(accountStatus.login.expiresAt) }}. The code may expire sooner.</p>
+        <template v-if="isBrowserLogin">
+          <p>Open ChatGPT to approve this connection. This page will update when sign-in finishes.</p>
+          <a
+            v-if="safeAuthorizationUrl"
+            :href="safeAuthorizationUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerpolicy="no-referrer"
+            class="verification-link authorization-link"
+          >Continue sign-in with ChatGPT</a>
+          <p v-else class="account-message" role="alert">The server returned an unrecognized authorization address.</p>
+          <p>For Docker or a remote server, cancel this attempt and connect with a device code.</p>
+        </template>
+        <template v-else>
+          <p>Open the verification page on a phone or laptop, then enter this code:</p>
+          <div class="device-code-row">
+            <code class="device-code">{{ pendingUserCode }}</code>
+            <button type="button" class="secondary-button" :disabled="busyAction !== null" @click="copyUserCode">
+              {{ codeCopied ? 'Copied' : 'Copy code' }}
+            </button>
+          </div>
+          <a
+            v-if="safeVerificationUrl"
+            :href="safeVerificationUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerpolicy="no-referrer"
+            class="verification-link"
+          >Open ChatGPT verification</a>
+          <p v-else class="account-message" role="alert">The server returned an unrecognized verification address.</p>
+        </template>
+        <p class="deadline">This attempt ends around {{ attemptDeadline(accountStatus.login.expiresAt) }}.<template v-if="!isBrowserLogin"> The code may expire sooner.</template></p>
         <button type="button" class="secondary-button danger-button" :disabled="busyAction !== null" @click="cancelLogin">
           {{ busyAction === 'cancel' ? 'Cancelling…' : 'Cancel connection' }}
         </button>
@@ -349,6 +394,23 @@ header p,
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.login-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.login-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle, #2b2b30);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-surface, #18181b);
 }
 
 .device-code-row {
@@ -457,9 +519,14 @@ button:disabled {
 
 @media (max-width: 520px) {
   .controls-heading,
-  .device-code-row {
+  .device-code-row,
+  .login-options {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .login-options {
+    display: flex;
   }
 }
 </style>

@@ -16,6 +16,9 @@ interface RequestMessage {
   params?: Record<string, unknown>;
 }
 
+const MANAGED_BROWSER_AUTH_URL =
+  'https://auth.openai.com/oauth/authorize?state=fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback';
+
 class FakeAppServer extends EventEmitter {
   readonly pid = 42_424;
   readonly stdout = new PassThrough();
@@ -259,6 +262,55 @@ describe('CodexAuthService', () => {
     expect(server.requests.find(({ method }) => method === 'account/login/start')?.params).toEqual({
       type: 'chatgptDeviceCode',
     });
+    expect(first.login).not.toHaveProperty('method');
+  });
+
+  it('starts one managed browser attempt and keeps it when another login method is requested', async () => {
+    const server = new FakeAppServer();
+    server.loginResponse = {
+      type: 'chatgpt',
+      loginId: 'browser-login-1',
+      authUrl: MANAGED_BROWSER_AUTH_URL,
+    };
+    const service = createService([server], { now: () => 1_000, loginTimeoutMs: 600_000 });
+
+    const browser = await service.startLogin('browser');
+    const deviceWhilePending = await service.startLogin('device');
+
+    expect(deviceWhilePending).toEqual(browser);
+    expect(browser).toMatchObject({
+      state: 'signing-in',
+      login: {
+        method: 'browser',
+        loginId: 'browser-login-1',
+        authorizationUrl: MANAGED_BROWSER_AUTH_URL,
+        expiresAt: new Date(601_000).toISOString(),
+      },
+      generationEnabled: false,
+    });
+    expect(server.count('account/login/start')).toBe(1);
+    expect(server.requests.find(({ method }) => method === 'account/login/start')?.params).toEqual({
+      type: 'chatgpt',
+    });
+  });
+
+  it('reads full account data after a managed browser completion', async () => {
+    const server = new FakeAppServer();
+    server.loginResponse = {
+      type: 'chatgpt',
+      loginId: 'browser-login-1',
+      authUrl: MANAGED_BROWSER_AUTH_URL,
+    };
+    const service = createService([server]);
+    await service.startLogin('browser');
+    server.account = { type: 'chatgpt', email: 'browser@example.com', planType: 'plus' };
+
+    server.notify('account/login/completed', { loginId: 'browser-login-1', success: true, error: null });
+
+    await vi.waitFor(() => expect(server.count('account/read')).toBeGreaterThanOrEqual(2));
+    expect(await service.getStatus()).toMatchObject({
+      state: 'signed-in', account: { email: 'browser@example.com', planType: 'plus' }, login: null,
+    });
   });
 
   it('reads full account data after a matching successful completion', async () => {
@@ -399,6 +451,22 @@ describe('CodexAuthService', () => {
     const service = createService([server]);
 
     expect(await service.startLogin()).toMatchObject({ state: 'unavailable', error: 'Unable to start ChatGPT sign-in' });
+    expect(server.kill).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    'http://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback',
+    'https://auth.openai.com.evil.test/oauth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback',
+    'https://auth.openai.com/oauth/authorize?redirect_uri=https%3A%2F%2Fevil.test%2Fauth%2Fcallback',
+    'https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%2Fauth%2Fcallback',
+  ])('rejects an unexpected managed browser authorization URL: %s', async (authUrl) => {
+    const server = new FakeAppServer();
+    server.loginResponse = { type: 'chatgpt', loginId: 'browser-login-1', authUrl };
+    const service = createService([server]);
+
+    expect(await service.startLogin('browser')).toMatchObject({
+      state: 'unavailable', error: 'Unable to start ChatGPT sign-in',
+    });
     expect(server.kill).toHaveBeenCalledOnce();
   });
 
@@ -560,13 +628,15 @@ describe('CodexAuthService', () => {
     expect(config).toContain('[skills]\ninclude_instructions = false');
     expect(config).toContain('[skills.bundled]\nenabled = false');
     for (const feature of [
-      'apps', 'plugins', 'hooks', 'shell_snapshot', 'shell_tool', 'unified_exec', 'multi_agent',
-      'multi_agent_v2', 'code_mode', 'browser_use', 'browser_use_external', 'computer_use',
+      'apps', 'plugins', 'hooks', 'shell_snapshot', 'shell_tool', 'unified_exec',
+      'multi_agent_v2', 'browser_use', 'browser_use_external', 'computer_use',
       'image_generation', 'in_app_browser', 'view_image', 'memories', 'skill_search',
       'skill_mcp_dependency_install', 'workspace_dependencies', 'goals', 'sleep_tool',
       'tool_suggest', 'recommended_plugins', 'enable_request_compression',
     ]) expect(config).toContain(`${feature} = false`);
-    expect(config).not.toContain('code_mode_host');
+    expect(config).toContain('[features.code_mode]\nenabled = true\nexcluded_tool_namespaces = ["clock", "functions"]');
+    expect(config).not.toContain('multi_agent =');
+    expect(config).not.toContain('code_mode_host =');
     expect(config).not.toContain('model_provider');
     expect(config).not.toContain('supports_standalone_web_search');
   });

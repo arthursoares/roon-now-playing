@@ -1,22 +1,22 @@
 # Facts generation and operating costs
 
-For a new OpenAI configuration, select `gpt-5.6-luna` in Admin → AI Facts. It is the recommended inexpensive model for this short text task. Current models and custom IDs are preserved. The old OpenAI picker entries migrate to Luna on load and on submitted updates; custom prompts, credentials, and explicitly saved token caps remain intact.
+For a new OpenAI configuration, select `gpt-6-luna` in Admin → AI Facts. It is the recommended model for this short text task. Previously saved model IDs stay visible even when they are outside the current picker. Custom prompts, credentials, and explicitly saved token caps are preserved.
 
 ## API-provider reasoning and output limits
 
-The picker lists GPT-5.6 Luna/Terra/Sol, GPT-5.5, and GPT-6 Astra. GPT-5.6 and GPT-5.5 use `none` reasoning by default; Astra uses its minimum supported `low` setting. Availability still depends on the account. The original GPT-5 request path remains usable by the comparison script with `minimal` reasoning, because those models do not support `none`. Normal saved configurations for the retired app choices migrate to Luna. Supported reasoning models use strict structured output, converted back to the existing `facts: string[]` response.
+GPT-6 Luna and GPT-6.1 Terra use `none` reasoning by default. GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Sol, and GPT-6 Astra start at `low`. The original GPT-5 request path remains usable by the comparison script with `minimal` reasoning. Supported reasoning models use strict structured output, converted back to the existing `facts: string[]` response.
 
-Recommended starting ceilings are 2048 tokens for GPT-5.6/GPT-5.5 and 8192 for Astra (and direct legacy GPT-5 comparison calls); other providers retain 1024. Existing explicitly saved limits are not raised automatically. Model switches carry a recommended ceiling forward only if the old ceiling still matched its recommendation; custom values stay intact. The Use recommended button is an explicit way to reset that budget.
+Recommended starting ceilings are 2048 tokens for GPT-6 Luna, GPT-6.1 Terra, GPT-5.6, and GPT-5.5, and 8192 for the Sol and Astra models in the GPT-6 family and original GPT-5 comparison calls. Other API providers use 1024. Model switches carry a recommended ceiling forward only if the old ceiling still matched its recommendation. Use **Use recommended** to reset a custom budget.
 
 An output ceiling is not a target, and OpenAI completion limits include hidden reasoning tokens. A GPT-5 request can therefore exhaust 4096 tokens before emitting useful facts. Lowering reasoning effort is often more useful than continually raising the ceiling. At the lowest effort, errors instead suggest fewer/shorter facts or a larger ceiling. These defaults are starting points, not a guarantee of quality or token use.
 
-The GPT-5.6 controls expose `none` through `xhigh` with the installed SDK. `max` and Pro mode are intentionally outside this inexpensive-facts integration; no SDK upgrade or extra runtime dependency is required.
+The API controls offer compatible reasoning settings through `xhigh` with the installed SDK.
 
 ## Catalog and configuration migration
 
-The current API picker uses the API-capable models listed in the [Codex model catalog](https://learn.chatgpt.com/docs/models): Luna, Terra, Sol, GPT-5.5, and Astra. Codex Spark is a subscription-specific research preview and is not offered as a normal API model. This catalog does not imply this app already has OAuth, or that every account has every model.
+The API and subscription pickers both offer GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Sol, and GPT-6 Astra. The API picker also offers GPT-5.5. Subscription research checks model availability for the connected account before starting. Check the [OpenAI API model catalog](https://developers.openai.com/api/docs/models) and [Codex model catalog](https://learn.chatgpt.com/docs/models) for availability.
 
-Exact old app choices `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-4.1`, `gpt-4o`, `gpt-4o-mini`, plus `gpt-5.4`/`gpt-5.4-mini`, migrate to Luna and the cheapest reasoning setting. The `gpt-5.6` alias canonicalizes to Sol without changing its effective model tier. Other current/custom IDs and other providers are preserved.
+The existing API migration maps `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-4.1`, `gpt-4o`, `gpt-4o-mini`, `gpt-5.4`, and `gpt-5.4-mini` to GPT-5.6 Luna. The `gpt-5.6` alias resolves to GPT-5.6 Sol. Other saved model IDs retain their configured values. Select a current model if your account no longer offers the saved one.
 
 This is an application catalog/cost decision, not a claim that all of those models retired from the OpenAI API. In particular, the documented GPT-5.4 retirement applies to Codex with ChatGPT sign-in; API-key access is a separate availability boundary.
 
@@ -60,7 +60,7 @@ The [recorded live smoke results](evaluations/2026-09-06-facts-luna.md) show the
 
 ## ChatGPT subscription research
 
-Use the optional [device-code integration](codex-device-login.md), then select **ChatGPT (Codex)** in AI Facts. This provider uses hosted web search and low reasoning with the selected account-accessible model. It does not use an API key or impose a hard output-token cap. Account controls, settings, and fresh research tests use the existing Admin access model, with no separate token step. Displays never receive OAuth credentials.
+Use the optional [ChatGPT subscription integration](codex-device-login.md), then select **ChatGPT (Codex)** in AI Facts. This provider uses hosted web search and low reasoning with the selected account-accessible model. Account controls, settings, and fresh research tests use the existing Admin access model. Approval, token storage, and refresh are handled by Codex.
 
 The first track can trigger a larger reusable album research pool. Subsequent tracks select eligible artist/album facts locally, with track facts restricted to their exact matching title. Identical album misses share a job even across different tracks and displays. Research lasts 30 days and selected track results 72 hours, bounded separately and persisted atomically. A forced refresh replaces the album pool and invalidates stale sibling selections using a content revision, including when timestamps coincide.
 
@@ -85,6 +85,6 @@ Account/model metadata and provider responses are mocked; no existing credential
 
 ## Official references
 
-- [GPT-5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna)
+- [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
 - [Original GPT-5 reasoning](https://developers.openai.com/api/docs/models/gpt-5)
 - [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)

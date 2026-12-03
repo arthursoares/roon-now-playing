@@ -17,6 +17,7 @@ import {
   DEFAULT_OPENAI_REASONING_EFFORT,
   MAX_OUTPUT_TOKENS,
   MIN_OUTPUT_TOKENS,
+  RECOMMENDED_OPENAI_FACTS_MODEL,
   getOpenAIReasoningEffort,
   getOpenAIReasoningEfforts,
   getRecommendedFactsOutputTokens,
@@ -1255,9 +1256,9 @@ onUnmounted(() => {
                   <!-- Anthropic/OpenAI: Standard dropdown -->
                   <template v-else>
                     <select id="model" :value="factsConfig.model" @change="onFactsModelChange">
-                      <option v-if="hasUnlistedModel" :value="factsConfig.model">{{ factsConfig.model }} (saved custom model)</option>
+                      <option v-if="hasUnlistedModel" :value="factsConfig.model">{{ factsConfig.model }} (saved model)</option>
                       <option v-for="m in availableModels" :key="m" :value="m">
-                        {{ m === 'gpt-5.6-luna' ? 'gpt-5.6-luna (recommended)' : m }}
+                        {{ m }}{{ m === RECOMMENDED_OPENAI_FACTS_MODEL ? ' (recommended)' : '' }}
                       </option>
                     </select>
                   </template>

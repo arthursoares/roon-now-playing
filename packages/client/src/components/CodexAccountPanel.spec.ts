@@ -11,6 +11,12 @@ const pending: CodexAccountStatus = {
   login: { loginId: 'login-1', verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'ABCD-EFGH', expiresAt: '2030-01-02T12:30:00.000Z' },
   error: null, generationEnabled: false,
 };
+const browserAuthorizationUrl = 'https://auth.openai.com/oauth/authorize?state=fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback';
+const browserPending: CodexAccountStatus = {
+  state: 'signing-in', account: null,
+  login: { method: 'browser', loginId: 'login-browser', authorizationUrl: browserAuthorizationUrl, expiresAt: '2030-01-02T12:30:00.000Z' },
+  error: null, generationEnabled: false,
+};
 const signedIn: CodexAccountStatus = {
   state: 'signed-in', account: { email: 'listener@example.com', planType: 'Plus' }, login: null, error: null, generationEnabled: false,
 };
@@ -64,7 +70,7 @@ describe('CodexAccountPanel', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/codex/capabilities');
   });
 
-  it('loads the account directly and starts device-code login without authorization headers', async () => {
+  it('loads the account directly and offers both subscription sign-in methods without authorization headers', async () => {
     await mountWith(async (input, init) => {
       const url = String(input);
       if (url.endsWith('/capabilities')) return json({ enabled: true, generationEnabled: false });
@@ -81,12 +87,55 @@ describe('CodexAccountPanel', () => {
     await vi.waitFor(() => expect(host.textContent).toContain('No ChatGPT account is connected.'));
     expect(host.querySelector('#codex-admin-token')).toBeNull();
     expect(host.textContent).not.toContain('Unlock account controls');
-    button('Connect ChatGPT').click();
+    expect(button('Sign in with browser')).toBeDefined();
+    button('Connect with a device code').click();
     await vi.waitFor(() => expect(host.textContent).toContain('ABCD-EFGH'));
     const link = host.querySelector<HTMLAnchorElement>('a.verification-link');
     expect(link?.href).toBe('https://auth.openai.com/codex/device');
     expect(link?.target).toBe('_blank');
     expect(link?.rel).toBe('noopener noreferrer');
+  });
+
+  it('starts browser sign-in explicitly and renders only a validated no-referrer authorization link', async () => {
+    await mountWith(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/capabilities')) return json({ enabled: true, generationEnabled: false });
+      if (url.endsWith('/account')) return json(signedOut);
+      if (url.endsWith('/login')) {
+        expect(init).toMatchObject({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ method: 'browser' }),
+        });
+        return json(browserPending);
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    await vi.waitFor(() => expect(host.textContent).toContain('No ChatGPT account is connected.'));
+    button('Sign in with browser').click();
+    await vi.waitFor(() => expect(host.textContent).toContain('Continue sign-in with ChatGPT'));
+
+    expect(host.textContent).not.toContain('ABCD-EFGH');
+    expect(host.textContent).not.toContain('Copy code');
+    expect(host.textContent).toContain('For Docker or a remote server, cancel this attempt and connect with a device code.');
+    const link = host.querySelector<HTMLAnchorElement>('a.authorization-link');
+    expect(link?.href).toBe(browserAuthorizationUrl);
+    expect(link?.target).toBe('_blank');
+    expect(link?.rel).toBe('noopener noreferrer');
+    expect(link?.getAttribute('referrerpolicy')).toBe('no-referrer');
+  });
+
+  it('does not render a link for an unrecognized browser authorization URL', async () => {
+    const unsafePending = {
+      ...browserPending,
+      login: { ...browserPending.login!, authorizationUrl: 'https://example.com/oauth/authorize?redirect_uri=http://127.0.0.1:1455/auth/callback' },
+    } as CodexAccountStatus;
+    await mountWith(async input => String(input).endsWith('/capabilities')
+      ? json({ enabled: true, generationEnabled: false })
+      : json(unsafePending));
+    await vi.waitFor(() => expect(host.textContent).toContain('unrecognized authorization address'));
+    expect(host.querySelector('a.authorization-link')).toBeNull();
   });
 
   it('does not render a link for an unrecognized verification URL', async () => {

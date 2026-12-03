@@ -4,6 +4,7 @@ import {
   getOpenAIReasoningEffort,
   getOpenAIReasoningEfforts,
   getRecommendedFactsOutputTokens,
+  isCurrentOpenAIFactsModel,
   isGpt56Model,
   isOriginalGpt5Model,
   type FactsConfig,
@@ -46,8 +47,7 @@ type OpenAIFactsCompletion = Pick<OpenAI.Chat.Completions.ChatCompletion, 'choic
 function usesOpenAIStructuredFacts(model: string): boolean {
   return isGpt56Model(model)
     || isOriginalGpt5Model(model)
-    || model === 'gpt-5.5'
-    || model === 'gpt-6-astra';
+    || isCurrentOpenAIFactsModel(model);
 }
 
 export function buildOpenAIFactsRequest(

@@ -77,9 +77,19 @@ describe('Codex account routes', () => {
     expect((await fetch(`${base}/login`, { method: 'POST', headers: { ...headers, origin: new URL(base).origin }, body: '{}' })).status).toBe(200);
   });
 
+  it('passes the requested browser sign-in method to the account service', async () => {
+    const base = await start();
+    const response = await fetch(`${base}/login`, {
+      method: 'POST', headers, body: JSON.stringify({ method: 'browser' }),
+    });
+    expect(response.status).toBe(200);
+    expect(service.startLogin).toHaveBeenCalledWith('browser');
+  });
+
   it.each([
     ['/login', { type: 'apiKey', apiKey: 'private' }],
-    ['/login', { method: 'turn/start' }], ['/logout', { arbitrary: true }],
+    ['/login', { method: 'turn/start' }], ['/login', { method: null }],
+    ['/login', { method: 'browser', redirectUri: 'https://other.example' }], ['/logout', { arbitrary: true }],
     ['/login/cancel', {}], ['/login/cancel', { loginId: '' }],
     ['/login/cancel', { loginId: 'id', arbitrary: true }], ['/login', []],
   ])('rejects unexpected payloads on %s', async (endpoint, body) => {
