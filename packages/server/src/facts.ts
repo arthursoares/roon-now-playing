@@ -7,6 +7,8 @@ import { createLLMProvider } from './llm.js';
 import { logger } from './logger.js';
 import { OutputLimitError } from './llmErrors.js';
 import type { CodexFactsService } from './codexFacts.js';
+import { OpenAIOAuthError, type OpenAIOAuthService } from './openaiOAuth.js';
+import { OpenAIOAuthFactsProvider } from './openaiOAuthFacts.js';
 import { CodexResearchError } from './codexResearchTypes.js';
 import { requireCodexSameOrigin } from './routes/codex.js';
 
@@ -43,6 +45,13 @@ function validateMetadata(input: unknown): ValidatedMetadata | null {
 }
 
 function sendGenerationError(res: Response, error: unknown, context: string): void {
+  if (error instanceof OpenAIOAuthError) {
+    const message = error.code === 'not-connected' ? 'Connect a ChatGPT account in AI Facts.'
+      : error.code === 'reauth-required' ? 'Reconnect the ChatGPT account in AI Facts.'
+        : 'The OpenAI subscription connection is unavailable. Please try again.';
+    res.status(503).json({ error: { type: 'api-error', message } });
+    return;
+  }
   if (error instanceof CodexResearchError) {
     const status = error.code === 'timeout' ? 504
       : ['not-connected', 'unavailable', 'busy', 'model-unavailable', 'canceled'].includes(error.code) ? 503 : 502;
@@ -60,13 +69,39 @@ function sendGenerationError(res: Response, error: unknown, context: string): vo
   });
 }
 
+type OpenAIOAuthFactsAccount = Pick<OpenAIOAuthService, 'getConnectionId' | 'getAccess' | 'refreshAccess'>;
+
+function usesSubscription(provider: FactsConfig['provider'] | undefined): boolean {
+  return provider === 'codex' || provider === 'openai_oauth';
+}
+
 export function createFactsRouter(options: {
   codexFacts?: Pick<CodexFactsService, 'generate' | 'invalidate'>;
+  openaiOAuth?: OpenAIOAuthFactsAccount;
 } = {}): Router {
   const router = Router();
   const configStore = new FactsConfigStore();
   const cache = new FactsCache();
   const inFlight = new Map<string, Promise<GeneratedFacts>>();
+
+  async function getSubscriptionConnectionId(config: FactsConfig): Promise<string | undefined> {
+    if (config.provider !== 'openai_oauth') return undefined;
+    if (!options.openaiOAuth) throw new OpenAIOAuthError('unavailable');
+    const connectionId = await options.openaiOAuth.getConnectionId();
+    if (!connectionId) throw new OpenAIOAuthError('not-connected');
+    return connectionId;
+  }
+
+  async function generateFacts(config: FactsConfig, metadata: ValidatedMetadata, connectionId?: string): Promise<string[]> {
+    const account = options.openaiOAuth;
+    if (connectionId !== undefined && account) {
+      const provider = new OpenAIOAuthFactsProvider(config, account, connectionId);
+      const facts = await provider.generateFacts(metadata.artist, metadata.album, metadata.title);
+      if (await account.getConnectionId() !== connectionId) throw new OpenAIOAuthError('not-connected');
+      return facts;
+    }
+    return createLLMProvider(config).generateFacts(metadata.artist, metadata.album, metadata.title);
+  }
 
   router.post('/facts', async (req, res) => {
     const metadata = validateMetadata(req.body);
@@ -89,7 +124,19 @@ export function createFactsRouter(options: {
       }
       return;
     }
-    const cached = cache.getEntry(metadata.artist, metadata.album, metadata.title, config);
+    let connectionId: string | undefined;
+    if (config.provider === 'openai_oauth') {
+      if (!requireCodexSameOrigin(req, res)) return;
+      res.set('Cache-Control', 'no-store');
+      try {
+        connectionId = await getSubscriptionConnectionId(config);
+      } catch (error) {
+        sendGenerationError(res, error, 'OpenAI subscription');
+        return;
+      }
+    }
+
+    const cached = cache.getEntry(metadata.artist, metadata.album, metadata.title, config, connectionId);
     if (cached) {
       const response: FactsResponse = {
         facts: cached.facts,
@@ -100,21 +147,20 @@ export function createFactsRouter(options: {
       return;
     }
 
-    if (!config.apiKey && config.provider !== 'local') {
+    if (!config.apiKey && config.provider !== 'local' && config.provider !== 'openai_oauth') {
       res.status(503).json({ error: { type: 'no-key', message: 'No API key configured' } });
       return;
     }
 
-    const cacheKey = cache.makeKey(metadata.artist, metadata.album, metadata.title, config);
+    const cacheKey = cache.makeKey(metadata.artist, metadata.album, metadata.title, config, connectionId);
     const key = makeInFlightKey(cacheKey, config);
     let generation = inFlight.get(key);
     if (!generation) {
       generation = Promise.resolve().then(async () => {
-        const provider = createLLMProvider(config);
-        const facts = await provider.generateFacts(metadata.artist, metadata.album, metadata.title);
+        const facts = await generateFacts(config, metadata, connectionId);
         if (facts.length === 0) return { facts, generatedAt: Date.now() };
         const generatedAt = Date.now();
-        cache.set(metadata.artist, metadata.album, metadata.title, facts, config, generatedAt);
+        cache.set(metadata.artist, metadata.album, metadata.title, facts, config, generatedAt, connectionId);
         return { facts, generatedAt };
       });
       inFlight.set(key, generation);
@@ -144,10 +190,11 @@ export function createFactsRouter(options: {
 
   router.get('/facts/config', (_req, res) => {
     const config = configStore.get();
+    const apiKey = config.provider === 'openai_oauth' ? '' : config.apiKey;
     res.json({
       ...config,
-      apiKey: config.apiKey ? `••••••••${config.apiKey.slice(-4)}` : '',
-      hasApiKey: !!config.apiKey,
+      apiKey: apiKey ? `••••••••${apiKey.slice(-4)}` : '',
+      hasApiKey: !!apiKey,
     });
   });
 
@@ -164,9 +211,15 @@ export function createFactsRouter(options: {
       res.status(503).json({ error: 'ChatGPT research is not enabled on this server.' });
       return;
     }
-    if ((previous.provider === 'codex' || updates.provider === 'codex')
+    if (updates.provider === 'openai_oauth' && !options.openaiOAuth) {
+      res.status(503).json({ error: 'OpenAI subscription sign-in is unavailable on this server.' });
+      return;
+    }
+    if ((usesSubscription(previous.provider) || usesSubscription(updates.provider))
       && !requireCodexSameOrigin(req, res)) return;
-    if (updates.apiKey?.includes('••••')) delete updates.apiKey;
+    if ((updates.provider ?? previous.provider) === 'openai_oauth'
+      || (previous.provider === 'openai_oauth' && updates.apiKey === '')
+      || updates.apiKey?.includes('••••')) delete updates.apiKey;
     try {
       configStore.update(updates);
       const changed = (['provider', 'model', 'prompt', 'factsCount'] as const)
@@ -203,15 +256,19 @@ export function createFactsRouter(options: {
       }
       return;
     }
-    if (!config.apiKey && config.provider !== 'local') {
+    if (!config.apiKey && config.provider !== 'local' && config.provider !== 'openai_oauth') {
       res.status(400).json({ error: 'No API key configured' });
       return;
     }
 
+    if (config.provider === 'openai_oauth') {
+      if (!requireCodexSameOrigin(req, res)) return;
+      res.set('Cache-Control', 'no-store');
+    }
     const startTime = Date.now();
     try {
-      const provider = createLLMProvider(config);
-      const facts = await provider.generateFacts(metadata.artist, metadata.album, metadata.title);
+      const connectionId = await getSubscriptionConnectionId(config);
+      const facts = await generateFacts(config, metadata, connectionId);
       const durationMs = Date.now() - startTime;
       if (facts.length === 0) {
         res.status(502).json({

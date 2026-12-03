@@ -69,13 +69,7 @@ export function createCodexAccountRouter(options: {
 
   router.get('/account', (_req, res) => respond(res, () => service!.getStatus()));
   router.post('/login', (req, res) => {
-    if (!validBody(req, res, ['method'])) return;
-    const method: unknown = req.body?.method;
-    if (method !== undefined && method !== 'device' && method !== 'browser') {
-      res.status(400).json({ error: 'Invalid request', message: 'Choose device or browser sign-in.' });
-      return;
-    }
-    return respond(res, () => service!.startLogin(method));
+    if (validBody(req, res, [])) return respond(res, () => service!.startLogin());
   });
   router.post('/login/cancel', (req, res) => {
     if (!validBody(req, res, ['loginId'])) return;

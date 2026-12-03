@@ -14,7 +14,7 @@ The API controls offer compatible reasoning settings through `xhigh` with the in
 
 ## Catalog and configuration migration
 
-The API and subscription pickers both offer GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Sol, and GPT-6 Astra. The API picker also offers GPT-5.5. Subscription research checks model availability for the connected account before starting. Check the [OpenAI API model catalog](https://developers.openai.com/api/docs/models) and [Codex model catalog](https://learn.chatgpt.com/docs/models) for availability.
+The API and both subscription pickers offer GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Sol, and GPT-6 Astra. The API picker also offers GPT-5.5. Subscription research checks model availability for the connected account before starting. Check the [OpenAI API model catalog](https://developers.openai.com/api/docs/models) and [Codex model catalog](https://learn.chatgpt.com/docs/models) for availability.
 
 The existing API migration maps `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-4.1`, `gpt-4o`, `gpt-4o-mini`, `gpt-5.4`, and `gpt-5.4-mini` to GPT-5.6 Luna. The `gpt-5.6` alias resolves to GPT-5.6 Sol. Other saved model IDs retain their configured values. Select a current model if your account no longer offers the saved one.
 
@@ -58,9 +58,13 @@ Review the saved facts and language manually. Schema/count checks do not prove f
 
 The [recorded live smoke results](evaluations/2026-09-06-facts-luna.md) show the initial none/low comparison and the 4096-token GPT-5 Mini regression check.
 
-## ChatGPT subscription research
+## Direct ChatGPT subscription
 
-Use the optional [ChatGPT subscription integration](codex-device-login.md), then select **ChatGPT (Codex)** in AI Facts. This provider uses hosted web search and low reasoning with the selected account-accessible model. Account controls, settings, and fresh research tests use the existing Admin access model. Approval, token storage, and refresh are handled by Codex.
+Use the [OpenAI subscription setup](openai-subscription.md) in the standard build. The provider handles browser authorization and token refresh on the server, streams text facts through the connected account, and scopes cached facts to that connection. Source-backed research is available through the optional Codex provider below.
+
+## ChatGPT subscription research with Codex
+
+Use the optional [device-code integration](codex-device-login.md), then select **ChatGPT (Codex)** in AI Facts. This provider uses hosted web search and low reasoning with the selected account-accessible model. Account controls, settings, and fresh research tests use the existing Admin access model. Approval, token storage, and refresh are handled by Codex.
 
 The first track can trigger a larger reusable album research pool. Subsequent tracks select eligible artist/album facts locally, with track facts restricted to their exact matching title. Identical album misses share a job even across different tracks and displays. Research lasts 30 days and selected track results 72 hours, bounded separately and persisted atomically. A forced refresh replaces the album pool and invalidates stale sibling selections using a content revision, including when timestamps coincide.
 

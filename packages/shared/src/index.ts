@@ -127,7 +127,7 @@ export const BACKGROUND_CONFIG: Record<BackgroundType, { displayName: string; ca
 };
 
 // LLM Provider options
-export const LLM_PROVIDERS = ['anthropic', 'openai', 'codex', 'openrouter', 'local'] as const;
+export const LLM_PROVIDERS = ['anthropic', 'openai', 'openai_oauth', 'codex', 'openrouter', 'local'] as const;
 export type LLMProvider = (typeof LLM_PROVIDERS)[number];
 
 export const OPENAI_GPT56_MODELS = ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'] as const;
@@ -191,6 +191,7 @@ export function getRecommendedFactsOutputTokens(provider: LLMProvider, model: st
 export const LLM_MODELS = {
   anthropic: ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-8'] as const,
   openai: OPENAI_FACTS_MODELS,
+  openai_oauth: CODEX_FACTS_MODELS,
   codex: CODEX_FACTS_MODELS,
   openrouter: [
     'anthropic/claude-sonnet-4.5',
@@ -543,6 +544,7 @@ export type ServerMessage =
   | ServerClientResetMessage
   | DisplaySettingsUpdateMessage;
 
-export { validateCodexAuthorizationUrl } from './codex.js';
-export type { CodexAccountStatus, CodexCapabilities, CodexLoginMethod } from './codex.js';
+export type { CodexAccountStatus, CodexCapabilities } from './codex.js';
+export { OPENAI_OAUTH_AUTHORIZE_URL, OPENAI_OAUTH_CALLBACK_URL, validateOpenAIOAuthAuthorizationUrl } from './openaiOAuth.js';
+export type { OpenAIOAuthAttempt, OpenAIOAuthStatus } from './openaiOAuth.js';
 export { normalizeFactSourceUrl } from './factSources.js';

@@ -47,7 +47,7 @@ export class FactsCache {
     this.load();
   }
 
-  makeKey(artist: string, album: string, title: string, config: FactsConfig): string {
+  makeKey(artist: string, album: string, title: string, config: FactsConfig, connectionId?: string): string {
     const normalizedTrack = [artist, album, title].map((part) => part.trim().toLowerCase());
     const effectiveReasoning = config.provider === 'openai'
       ? getOpenAIReasoningEffort(config.model, config.openaiReasoningEffort)
@@ -57,10 +57,11 @@ export class FactsCache {
       config.model,
       config.prompt,
       config.factsCount,
-      config.maxOutputTokens ?? getRecommendedFactsOutputTokens(config.provider, config.model),
+      config.provider === 'openai_oauth' ? null : config.maxOutputTokens ?? getRecommendedFactsOutputTokens(config.provider, config.model),
       effectiveReasoning ?? null,
       config.provider === 'local' ? config.localBaseUrl ?? null : null,
     ];
+    if (connectionId !== undefined) generationFingerprint.push(connectionId);
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(generationFingerprint))
       .digest('hex');
@@ -147,8 +148,8 @@ export class FactsCache {
     return pruned;
   }
 
-  getEntry(artist: string, album: string, title: string, config: FactsConfig): CachedFacts | null {
-    const key = this.makeKey(artist, album, title, config);
+  getEntry(artist: string, album: string, title: string, config: FactsConfig, connectionId?: string): CachedFacts | null {
+    const key = this.makeKey(artist, album, title, config, connectionId);
     const entry = this.cache.get(key);
     if (!entry) return null;
     if (Date.now() - entry.timestamp > TTL_MS) {
@@ -170,8 +171,9 @@ export class FactsCache {
     facts: string[],
     config: FactsConfig,
     timestamp: number = Date.now(),
+    connectionId?: string,
   ): void {
-    this.cache.set(this.makeKey(artist, album, title, config), { facts, timestamp });
+    this.cache.set(this.makeKey(artist, album, title, config, connectionId), { facts, timestamp });
     this.enforceCap();
     this.schedulePersist();
   }

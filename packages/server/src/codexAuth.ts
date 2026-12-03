@@ -3,11 +3,7 @@ import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  validateCodexAuthorizationUrl,
-  type CodexAccountStatus,
-  type CodexLoginMethod,
-} from '@roon-screen-cover/shared';
+import type { CodexAccountStatus } from '@roon-screen-cover/shared';
 import type { CodexResearchClient, CodexResearchRequest, CodexResearchResult } from './codexResearchTypes.js';
 import { CodexResearchError } from './codexResearchTypes.js';
 import {
@@ -111,22 +107,12 @@ interface ProcessSession {
   stopPromise?: Promise<boolean>;
 }
 
-interface DeviceLoginAttempt {
-  method: 'device';
+interface LoginAttempt {
   loginId: string;
   verificationUrl: string;
   userCode: string;
   expiresAtMs: number;
 }
-
-interface BrowserLoginAttempt {
-  method: 'browser';
-  loginId: string;
-  authorizationUrl: string;
-  expiresAtMs: number;
-}
-
-type LoginAttempt = DeviceLoginAttempt | BrowserLoginAttempt;
 
 interface ResearchNotification {
   method: string;
@@ -224,7 +210,7 @@ export class CodexAuthService implements CodexResearchClient {
     });
   }
 
-  async startLogin(method: CodexLoginMethod = 'device'): Promise<CodexAccountStatus> {
+  async startLogin(): Promise<CodexAccountStatus> {
     return this.enqueue(async () => {
       if (this.disposed) return this.disposedStatus();
       if (!(await this.expireLogin()) && this.login) return this.snapshot();
@@ -236,12 +222,10 @@ export class CodexAuthService implements CodexResearchClient {
         if (this.status.state === 'unavailable' || session !== this.session) return this.snapshot();
         if (this.login) return this.snapshot();
 
-        const result = asRecord(await this.request(
-          session,
-          'account/login/start',
-          method === 'browser' ? { type: 'chatgpt' } : { type: 'chatgptDeviceCode' },
-        ));
-        const attempt = parseLoginAttempt(result, method, this.now() + this.loginTimeoutMs);
+        const result = asRecord(await this.request(session, 'account/login/start', {
+          type: 'chatgptDeviceCode',
+        }));
+        const attempt = parseLoginAttempt(result, this.now() + this.loginTimeoutMs);
         this.authGeneration += 1;
         await this.rotateResearchAccount();
         this.login = attempt;
@@ -1081,19 +1065,9 @@ export class CodexAuthService implements CodexResearchClient {
   }
 }
 
-function parseLoginAttempt(
-  result: Record<string, unknown>,
-  method: CodexLoginMethod,
-  expiresAtMs: number,
-): LoginAttempt {
-  const loginId = boundedString(result.loginId, 1, 128, /^[A-Za-z0-9_-]+$/);
-  if (method === 'browser') {
-    if (result.type !== 'chatgpt') throw new ProtocolFailure();
-    const authorizationUrl = validateCodexAuthorizationUrl(result.authUrl);
-    if (authorizationUrl === null) throw new ProtocolFailure();
-    return { method, loginId, authorizationUrl, expiresAtMs };
-  }
+function parseLoginAttempt(result: Record<string, unknown>, expiresAtMs: number): LoginAttempt {
   if (result.type !== 'chatgptDeviceCode') throw new ProtocolFailure();
+  const loginId = boundedString(result.loginId, 1, 128, /^[A-Za-z0-9_-]+$/);
   const userCode = boundedString(result.userCode, 4, 32, /^[A-Z0-9-]+$/);
   const verificationUrl = boundedString(result.verificationUrl, 1, 256);
   let url: URL;
@@ -1106,18 +1080,10 @@ function parseLoginAttempt(
       url.href !== 'https://auth.openai.com/codex/device') {
     throw new ProtocolFailure();
   }
-  return { method, loginId, verificationUrl: url.href, userCode, expiresAtMs };
+  return { loginId, verificationUrl: url.href, userCode, expiresAtMs };
 }
 
 function publicLogin(attempt: LoginAttempt): NonNullable<CodexAccountStatus['login']> {
-  if (attempt.method === 'browser') {
-    return {
-      method: 'browser',
-      loginId: attempt.loginId,
-      authorizationUrl: attempt.authorizationUrl,
-      expiresAt: new Date(attempt.expiresAtMs).toISOString(),
-    };
-  }
   return {
     loginId: attempt.loginId,
     verificationUrl: attempt.verificationUrl,

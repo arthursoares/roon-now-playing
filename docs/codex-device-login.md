@@ -1,12 +1,12 @@
-# Connect a ChatGPT subscription
+# Connect ChatGPT with a device code
 
 This optional integration connects a ChatGPT account to the server and provides the **ChatGPT (Codex)** facts provider. It researches web sources, saves attributed artist/album facts, and reuses them across tracks. API-key providers remain independently selectable, with no automatic billing fallback.
 
-Choose browser OAuth for a native installation you administer from the same machine. Choose a device code for Docker, NAS, or remote installations. Codex manages the connection and credential refresh in either mode.
+The server displays a verification link and one-time code. Open the link on your phone or computer, sign in to OpenAI, and enter the displayed code there. The server receives the completed login automatically; do not paste OAuth tokens into the facts API-key field.
 
 ## Docker setup
 
-Build the optional `codex` target to use the pinned official `@openai/codex@0.173.0` runtime. Its npm package selects the Linux musl binary for amd64 or arm64.
+The regular image stays unchanged. Build the optional `codex` target, which includes the pinned official `@openai/codex@0.173.0` runtime. Its npm package selects the Linux musl binary for amd64 or arm64. This adds a substantial runtime dependency only to the optional image.
 
 From this repository checkout, start with the override:
 
@@ -22,7 +22,7 @@ The override persists credentials in the dedicated `codex-account` volume. Keep 
 
 ## Local or existing deployments
 
-Install Codex 0.173.0 on the server for the current model catalog, then configure these environment variables before starting the app:
+Install Codex 0.173.0 on the server, then configure these environment variables before starting the app:
 
 | Variable | Meaning |
 | --- | --- |
@@ -36,28 +36,15 @@ Default local credential directories are excluded from git and Docker build cont
 
 ## Sign in
 
-Open `/admin`, select **AI Facts**, and find **ChatGPT account**.
-
-### Browser OAuth
-
-1. Select **Sign in with browser**, then **Continue sign-in with ChatGPT**.
-2. Finish sign-in on OpenAI's page. Codex receives the OAuth callback on its local loopback listener, and the account panel updates automatically.
-
-Open the authorization link in a browser on the machine running the native Codex process. Use a device code if the browser cannot reach that process's loopback listener. See the [Codex App Server browser flow](https://learn.chatgpt.com/docs/app-server#3-log-in-with-chatgpt-browser-flow).
-
-### Device code
-
-1. Select **Connect with a device code** and open the OpenAI verification link on your phone or computer.
-2. Enter the displayed code on OpenAI's page and finish sign-in. The account panel updates automatically.
+1. Open `/admin`, select **AI Facts**, and find **ChatGPT account**.
+2. Choose **Connect ChatGPT**. Open the displayed OpenAI verification link on another device and enter the code.
+3. Complete sign-in on OpenAI's page. The account panel updates to show the connected account.
+4. Select **ChatGPT (Codex)** as the AI provider, choose a model (Luna is the default), and save.
+5. Open **Test** and choose **Get Facts**. It uses the normal cache-aware display path and reports cache status, source links, search/page-open counts, and elapsed time. Choose **Research Again** only when you want fresh research that bypasses the cache.
 
 If device-code login is unavailable, enable it in your ChatGPT security settings or ask your workspace administrator to enable it. OpenAI documents this requirement in its [headless authentication guide](https://learn.chatgpt.com/docs/auth#login-on-headless-devices).
 
-### Use the subscription for facts
-
-1. Select **ChatGPT (Codex)** as the AI provider, choose a model (Luna is the default), and save.
-2. Open **Test** and choose **Get Facts**. It uses the normal cache-aware display path and reports cache status, source links, search/page-open counts, and elapsed time. Choose **Research Again** when you want fresh research.
-
-An attempt has a local ten-minute deadline. OpenAI may expire a device code earlier. Use **Cancel connection** to start a new attempt or switch methods. Return to AI Facts to see the current state if you leave the Admin page during login. **Sign out** ends the saved connection and cancels its active research.
+An attempt has a local ten-minute deadline; OpenAI may expire its code earlier. Cancel and request a new code if needed. Leaving the Admin page does not cancel the server's pending login or sign out the account. Return to AI Facts to see its current state. **Sign out** ends the saved connection and cancels its active research.
 
 ## Research and reuse
 
@@ -73,7 +60,7 @@ Facts retain source links through the cache and all three facts layouts. Links m
 
 `GET /api/codex/capabilities` exposes only enablement flags. Account status and login/cancel/logout endpoints return uncacheable responses and reject foreign browser origins. OAuth credentials stay in the server's private storage; they are never sent to display WebSockets or persisted in browser storage.
 
-The backend exposes account and research operations through stdio App Server. Research uses ephemeral isolated threads, private homes, empty runtime workspaces, disabled agents/skills, and the restricted hosted-web tool configuration. Browser sign-in links must use OpenAI's HTTPS authorization endpoint with a loopback callback. Device verification links must match the documented OpenAI HTTPS endpoint.
+The backend exposes narrow account and research operations through stdio App Server, with no raw RPC or process-control HTTP endpoint. Research uses ephemeral isolated threads, private homes, empty runtime workspaces, disabled agents/skills, and the restricted hosted-web tool configuration. Protocol errors and child stderr are not returned to browsers. Device verification links must match the documented OpenAI HTTPS endpoint.
 
 Automated fixtures verify the login/research lifecycle, authorization, stale responses, cache reuse, and UI states. The optional runtime CI runs a complete offline research check with the real Codex binary on both architectures. Real account approval, token refresh over time, quota/model entitlement, public source retrieval, and restart persistence with a real account still require a live integration check; mocked success does not prove them.
 

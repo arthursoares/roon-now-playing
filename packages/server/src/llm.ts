@@ -18,10 +18,21 @@ export interface LLMProvider {
 }
 
 const PROVIDER_TIMEOUT_MS = 120_000;
-const OPENAI_FACTS_FORMAT_INSTRUCTION = [
+export const OPENAI_FACTS_FORMAT_INSTRUCTION = [
   'Return exactly one JSON object with a "facts" property containing an array of fact strings.',
   'Follow the supplied JSON schema even if the user prompt requests a top-level JSON array or another format.',
 ].join(' ');
+
+export const OPENAI_FACTS_JSON_SCHEMA = {
+  name: 'music_facts',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: { facts: { type: 'array', items: { type: 'string' } } },
+    required: ['facts'],
+    additionalProperties: false,
+  },
+};
 
 function buildPrompt(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(artist|album|title|factsCount)\}/g, (_match, key: string) => (
@@ -50,18 +61,17 @@ function usesOpenAIStructuredFacts(model: string): boolean {
     || isCurrentOpenAIFactsModel(model);
 }
 
+export function buildFactsPrompt(config: FactsConfig, artist: string, album: string, title: string): string {
+  return buildPrompt(config.prompt, { artist, album, title, factsCount: config.factsCount });
+}
+
 export function buildOpenAIFactsRequest(
   config: FactsConfig,
   artist: string,
   album: string,
   title: string,
 ): OpenAIFactsRequest {
-  const prompt = buildPrompt(config.prompt, {
-    artist,
-    album,
-    title,
-    factsCount: config.factsCount,
-  });
+  const prompt = buildFactsPrompt(config, artist, album, title);
   const reasoningEffort = getOpenAIReasoningEffort(config.model, config.openaiReasoningEffort);
   const request: OpenAIFactsRequest = {
     model: config.model,
@@ -75,18 +85,7 @@ export function buildOpenAIFactsRequest(
     request.messages.unshift({ role: 'developer', content: OPENAI_FACTS_FORMAT_INSTRUCTION });
     request.response_format = {
       type: 'json_schema',
-      json_schema: {
-        name: 'music_facts',
-        strict: true,
-        schema: {
-          type: 'object',
-          properties: {
-            facts: { type: 'array', items: { type: 'string' } },
-          },
-          required: ['facts'],
-          additionalProperties: false,
-        },
-      },
+      json_schema: OPENAI_FACTS_JSON_SCHEMA,
     };
   }
 
@@ -363,6 +362,8 @@ export function createLLMProvider(config: FactsConfig): LLMProvider {
   switch (config.provider) {
     case 'codex':
       throw new Error('Codex facts require the managed research service');
+    case 'openai_oauth':
+      throw new Error('OpenAI subscription facts require a connected account');
     case 'openai':
       return new OpenAIProvider(config);
     case 'openrouter':

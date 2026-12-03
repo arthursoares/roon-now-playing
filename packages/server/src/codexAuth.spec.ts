@@ -16,9 +16,6 @@ interface RequestMessage {
   params?: Record<string, unknown>;
 }
 
-const MANAGED_BROWSER_AUTH_URL =
-  'https://auth.openai.com/oauth/authorize?state=fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback';
-
 class FakeAppServer extends EventEmitter {
   readonly pid = 42_424;
   readonly stdout = new PassThrough();
@@ -262,55 +259,6 @@ describe('CodexAuthService', () => {
     expect(server.requests.find(({ method }) => method === 'account/login/start')?.params).toEqual({
       type: 'chatgptDeviceCode',
     });
-    expect(first.login).not.toHaveProperty('method');
-  });
-
-  it('starts one managed browser attempt and keeps it when another login method is requested', async () => {
-    const server = new FakeAppServer();
-    server.loginResponse = {
-      type: 'chatgpt',
-      loginId: 'browser-login-1',
-      authUrl: MANAGED_BROWSER_AUTH_URL,
-    };
-    const service = createService([server], { now: () => 1_000, loginTimeoutMs: 600_000 });
-
-    const browser = await service.startLogin('browser');
-    const deviceWhilePending = await service.startLogin('device');
-
-    expect(deviceWhilePending).toEqual(browser);
-    expect(browser).toMatchObject({
-      state: 'signing-in',
-      login: {
-        method: 'browser',
-        loginId: 'browser-login-1',
-        authorizationUrl: MANAGED_BROWSER_AUTH_URL,
-        expiresAt: new Date(601_000).toISOString(),
-      },
-      generationEnabled: false,
-    });
-    expect(server.count('account/login/start')).toBe(1);
-    expect(server.requests.find(({ method }) => method === 'account/login/start')?.params).toEqual({
-      type: 'chatgpt',
-    });
-  });
-
-  it('reads full account data after a managed browser completion', async () => {
-    const server = new FakeAppServer();
-    server.loginResponse = {
-      type: 'chatgpt',
-      loginId: 'browser-login-1',
-      authUrl: MANAGED_BROWSER_AUTH_URL,
-    };
-    const service = createService([server]);
-    await service.startLogin('browser');
-    server.account = { type: 'chatgpt', email: 'browser@example.com', planType: 'plus' };
-
-    server.notify('account/login/completed', { loginId: 'browser-login-1', success: true, error: null });
-
-    await vi.waitFor(() => expect(server.count('account/read')).toBeGreaterThanOrEqual(2));
-    expect(await service.getStatus()).toMatchObject({
-      state: 'signed-in', account: { email: 'browser@example.com', planType: 'plus' }, login: null,
-    });
   });
 
   it('reads full account data after a matching successful completion', async () => {
@@ -451,22 +399,6 @@ describe('CodexAuthService', () => {
     const service = createService([server]);
 
     expect(await service.startLogin()).toMatchObject({ state: 'unavailable', error: 'Unable to start ChatGPT sign-in' });
-    expect(server.kill).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    'http://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback',
-    'https://auth.openai.com.evil.test/oauth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback',
-    'https://auth.openai.com/oauth/authorize?redirect_uri=https%3A%2F%2Fevil.test%2Fauth%2Fcallback',
-    'https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%2Fauth%2Fcallback',
-  ])('rejects an unexpected managed browser authorization URL: %s', async (authUrl) => {
-    const server = new FakeAppServer();
-    server.loginResponse = { type: 'chatgpt', loginId: 'browser-login-1', authUrl };
-    const service = createService([server]);
-
-    expect(await service.startLogin('browser')).toMatchObject({
-      state: 'unavailable', error: 'Unable to start ChatGPT sign-in',
-    });
     expect(server.kill).toHaveBeenCalledOnce();
   });
 

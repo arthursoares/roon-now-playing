@@ -37,10 +37,10 @@ it('preserves the browser origin and host through every protected subscription e
     const response = await globalThis.fetch(`${origin}${endpoint}`, { headers: { Origin: origin } });
     assert.deepEqual(await response.json(), { host: new URL(origin).host, origin });
   }
-  const login = await globalThis.fetch(`${origin}/api/codex/login`, {
+  const login = await globalThis.fetch(`${origin}/api/openai-oauth/login`, {
     method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ method: 'browser' }),
+    body: '{}',
   });
   assert.deepEqual(await login.json(), { host: new URL(origin).host, origin });
 });

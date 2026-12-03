@@ -250,6 +250,7 @@ export class FactsConfigStore {
     switch (this.config.provider) {
       case 'anthropic': return process.env.ANTHROPIC_API_KEY || this.config.apiKey;
       case 'openai': return process.env.OPENAI_API_KEY || this.config.apiKey;
+      case 'openai_oauth': return '';
       case 'openrouter': return process.env.OPENROUTER_API_KEY || this.config.apiKey;
       case 'local': return this.config.apiKey;
       default: return this.config.apiKey;

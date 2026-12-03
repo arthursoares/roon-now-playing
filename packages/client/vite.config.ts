@@ -31,6 +31,10 @@ export default defineConfig({
         // Subscription settings and fresh research tests use the same origin check.
         changeOrigin: false,
       },
+      '/api/openai-oauth': {
+        target: 'http://localhost:3000',
+        changeOrigin: false,
+      },
       '/api/codex': {
         target: 'http://localhost:3000',
         // Account routes compare the browser Origin with the original Host.
