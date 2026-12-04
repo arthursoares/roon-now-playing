@@ -2,6 +2,7 @@ import { createApp, h, nextTick, ref } from 'vue';
 import { describe, expect, it } from 'vitest';
 import type { RecentAlbum, Track } from '@roon-screen-cover/shared';
 import AlbumWallLayout from './AlbumWallLayout.vue';
+import { PLAYBACK_CONTEXT } from '../composables/playbackContext';
 
 const track: Track = {
   title: 'A Very Long Current Track Title',
@@ -62,7 +63,6 @@ describe('AlbumWallLayout', () => {
         albumHistory: [history[0], history[1], history[1], history[2]],
       }),
     });
-
     app.mount(host);
 
     expect(host.querySelector('.hero-artwork')?.getAttribute('src')).toBe('/api/artwork/hero-key');
@@ -77,6 +77,36 @@ describe('AlbumWallLayout', () => {
     ]);
     expect(cards[0].querySelector('img')?.alt).toBe('The Complete Previous Album Name by Previous Artist');
     expect(cards[1].querySelector('.cover-placeholder')).not.toBeNull();
+
+    app.unmount();
+  });
+
+  it('keeps the album rating beneath the Album Wall hero cover only', () => {
+    const host = document.createElement('div');
+    const app = createApp({
+      render: () => h(AlbumWallLayout, {
+        track,
+        state: 'playing',
+        isPlaying: true,
+        progress: 25,
+        currentTime: '1:00',
+        duration: '4:00',
+        artworkUrl: '/api/artwork/hero-key',
+        zoneName: 'Living Room',
+        background: 'black',
+        albumHistory: history,
+      }),
+    });
+    app.provide(PLAYBACK_CONTEXT, {
+      upNext: ref(null), previous: ref(null),
+      library: ref({ albumRating: 4, albumFavorite: true, ratingSource: 'album' as const, trackHeart: null }),
+    });
+
+    app.mount(host);
+
+    expect(host.querySelectorAll('.album-rating-metadata')).toHaveLength(1);
+    expect(host.querySelector('.hero-cover > .hero-artwork-frame + .album-rating-metadata')).not.toBeNull();
+    expect(host.querySelector('.album-card .album-rating-metadata')).toBeNull();
 
     app.unmount();
   });
@@ -193,10 +223,17 @@ describe('AlbumWallLayout', () => {
         galleryOnly: true,
       }),
     });
+    app.provide(PLAYBACK_CONTEXT, {
+      upNext: ref(null), previous: ref(null),
+      library: ref({ albumRating: 3.5, albumFavorite: false, ratingSource: 'album' as const, trackHeart: null }),
+    });
 
     app.mount(host);
 
     expect(host.querySelector('.album-gallery-layout')).not.toBeNull();
+    // Album Gallery stays covers-only even when library metadata is available.
+    expect(host.querySelector('.album-rating-metadata')).toBeNull();
+    expect(host.querySelector('.gallery-canvas')?.className).toBe('gallery-canvas');
     expect(host.querySelector('.hero')).toBeNull();
     const allCards = host.querySelectorAll('.gallery-card');
     expect(allCards.length).toBeGreaterThanOrEqual(40);
@@ -237,6 +274,7 @@ describe('AlbumWallLayout', () => {
     app.mount(host);
 
     expect(host.querySelectorAll('.gallery-card').length).toBeGreaterThanOrEqual(40);
+    expect(host.querySelector('.album-rating-metadata')).toBeNull();
     expect(host.querySelectorAll('.gallery-card:not([aria-hidden="true"])')).toHaveLength(1);
     expect(host.querySelector('.gallery-card:not([aria-hidden="true"])')?.getAttribute('aria-label')).toContain(track.album.trim());
     expect(host.querySelector('.gallery-card[aria-current="true"]')?.getAttribute('aria-hidden')).toBeNull();

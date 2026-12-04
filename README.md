@@ -541,18 +541,20 @@ docker compose -f docker-compose.dev.yml up --build
 ### Playback context for layouts
 
 Display layouts can inject `PLAYBACK_CONTEXT` for the selected zone's **Up Next**
-and **Previous** data. This doesn't change what a layout renders by default.
-Up Next is available from Roon Transport; `null` means unavailable and `[]`
-means an empty queue. Previous is the last track the server observed before a
-track change, not Roon profile history. Neither field is required from external
-playback sources.
+and **Previous** data. Themes that show a track title show one upcoming track
+when available; Album Wall can show two. Cover, Fullscreen, and Album Gallery
+remain free of queue text. Roon Transport supplies Up Next; an unavailable or
+empty queue leaves no row. Previous is the last track the server observed before
+a track change, not Roon profile history. Neither field is required from
+external playback sources.
 
-The bundled Roon library reader supplies album ratings, album favorites, and
-track favorites when the current Core and profile expose them. No separate
-install is needed. Layouts receive them as `PLAYBACK_CONTEXT.library`; missing
-values are `null`. **Ratings and favorites** in screen configuration turns all
-three off for one screen; it defaults to on. These reads use the same local
-network access model as playback and never change anything in Roon.
+The bundled Roon library reader supplies album stars, album favorites, and track
+favorites when the current Core and profile expose them. No separate install is
+needed. Use **Ratings and favorites** in screen configuration to hide all three
+for one screen; it defaults to on. Missing values are omitted. Cover and
+Fullscreen show only the album fields; Album Gallery stays a covers-only mosaic.
+These reads use the same local network access model as playback and never change
+anything in Roon.
 
 ### Visual testing & approval matrix
 

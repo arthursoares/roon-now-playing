@@ -2,6 +2,7 @@
 import { ref, watch, computed } from "vue";
 import type { Track, PlaybackState, BackgroundType } from "@roon-screen-cover/shared";
 import DynamicBackground from '../components/DynamicBackground.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { isDynamicBackground } from '../utils/backgrounds';
@@ -74,6 +75,7 @@ const layoutClass = computed(() => ({
     >
         <div class="cover-content">
             <div class="safe-zone">
+                <div class="artwork-stack">
                 <div class="artwork-container">
                     <!-- Previous artwork (for crossfade) -->
                     <img
@@ -99,12 +101,15 @@ const layoutClass = computed(() => ({
                         </svg>
                     </div>
                 </div>
+                <AlbumRatingMetadata class="cover-rating" />
+                </div>
             </div>
         </div>
     </DynamicBackground>
 
     <div v-else :class="layoutClass" :style="backgroundStyle">
         <div class="safe-zone">
+            <div class="artwork-stack">
             <div class="artwork-container">
                 <!-- Previous artwork (for crossfade) -->
                 <img
@@ -129,6 +134,8 @@ const layoutClass = computed(() => ({
                         />
                     </svg>
                 </div>
+            </div>
+            <AlbumRatingMetadata class="cover-rating" />
             </div>
         </div>
     </div>
@@ -169,6 +176,9 @@ const layoutClass = computed(() => ({
     height: calc(min(70vh, 80vw) * var(--artwork-scale, 1));
     aspect-ratio: 1;
 }
+.artwork-stack { display: flex; flex-direction: column; align-items: stretch; }
+.artwork-stack .artwork-container { flex: 0 0 auto; }
+.cover-rating { padding: 0 0.3rem; }
 
 .artwork {
     width: 100%;

@@ -7,6 +7,9 @@ import { isDynamicBackground } from '../utils/backgrounds';
 import ProgressBar from '../components/ProgressBar.vue';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import SignalPreview from '../components/SignalPreview.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 
 const props = defineProps<{
   track: Track | null;
@@ -126,12 +129,13 @@ const ambientStyle = computed(() => {
               </svg>
             </div>
           </div>
+          <AlbumRatingMetadata v-if="track" />
         </div>
 
         <!-- Right column: Metadata -->
         <div class="metadata-column">
           <div v-if="track" class="track-info">
-            <h1 class="title">{{ track.title }}</h1>
+            <h1 class="title">{{ track.title }}<TrackFavoriteIcon /></h1>
             <p class="artist">{{ track.artist }}</p>
             <p class="album">{{ track.album }}</p>
           </div>
@@ -148,6 +152,7 @@ const ambientStyle = computed(() => {
               :duration="duration"
               :show-time="true"
             />
+            <UpNext class="up-next-preview" show-artist />
           </div>
 
           <SignalPreview />
@@ -199,12 +204,13 @@ const ambientStyle = computed(() => {
               </svg>
             </div>
           </div>
+          <AlbumRatingMetadata v-if="track" />
         </div>
 
         <!-- Right column: Metadata -->
         <div class="metadata-column">
           <div v-if="track" class="track-info">
-            <h1 class="title">{{ track.title }}</h1>
+            <h1 class="title">{{ track.title }}<TrackFavoriteIcon /></h1>
             <p class="artist">{{ track.artist }}</p>
             <p class="album">{{ track.album }}</p>
           </div>
@@ -221,6 +227,7 @@ const ambientStyle = computed(() => {
               :duration="duration"
               :show-time="true"
             />
+            <UpNext class="up-next-preview" show-artist />
           </div>
 
           <SignalPreview />
@@ -308,6 +315,12 @@ const ambientStyle = computed(() => {
     max-width: 55%;
     flex: 0 0 auto;
   }
+}
+
+/* The wrapper is the visible square cover (object-fit: cover), so stretch the
+   rating row to it: stars on the left edge, heart on the right edge. */
+.artwork-column :deep(.album-rating-metadata) {
+  align-self: stretch;
 }
 
 .artwork-wrapper {
@@ -435,6 +448,11 @@ const ambientStyle = computed(() => {
   margin-bottom: 2rem;
 }
 
+.progress-container :deep(.up-next-preview) {
+  margin-top: 0.4rem;
+  font-size: calc(var(--text-sm) * var(--font-scale, 1));
+}
+
 /* Zone Indicator */
 .zone-indicator {
   display: flex;
@@ -542,6 +560,15 @@ const ambientStyle = computed(() => {
 
   .no-playback {
     text-align: center;
+  }
+
+  /* Keep the label and title together as one centered group. */
+  .progress-container :deep(.up-next-preview) {
+    justify-content: center;
+  }
+
+  .progress-container :deep(.up-next-item) {
+    flex: 0 1 auto;
   }
 }
 

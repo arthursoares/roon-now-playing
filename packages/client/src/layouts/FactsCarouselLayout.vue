@@ -3,6 +3,9 @@ import { computed, ref, watch } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import { useFacts } from '../composables/useFacts';
 import FactSources from '../components/FactSources.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import { getProgressTransform } from '../utils/progress';
 
 const props = defineProps<{
@@ -104,10 +107,12 @@ watch(
         <!-- Now-playing chip (bottom) -->
         <div v-if="track" class="now-playing">
           <div class="np-line">
-            <span class="np-title">{{ track.title }}</span>
+            <span class="np-title">{{ track.title }}<TrackFavoriteIcon /></span>
             <span class="np-sep">·</span>
             <span class="np-artist">{{ track.artist }}</span>
           </div>
+          <UpNext class="up-next-preview" />
+          <AlbumRatingMetadata />
           <div class="progress-line">
             <div class="progress-fill" :style="{ transform: getProgressTransform(progress) }" />
           </div>
@@ -280,6 +285,31 @@ watch(
   gap: 0.6rem;
   color: rgba(255, 255, 255, 0.9);
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5);
+}
+
+.now-playing :deep(.album-rating-metadata) {
+  align-self: center;
+  width: fit-content;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  margin-top: 0;
+}
+
+/* Center the queue under the title as one compact group. */
+.now-playing :deep(.up-next-preview) {
+  --text-color: #fff;
+  --text-secondary: rgba(255, 255, 255, 0.8);
+  --text-tertiary: rgba(255, 255, 255, 0.7);
+  align-self: center;
+  justify-content: center;
+  width: auto;
+  max-width: 100%;
+  margin-top: 0;
+  font-size: calc(var(--fluid-caption) * var(--font-scale, 1));
+}
+
+.now-playing :deep(.up-next-item) {
+  flex: 0 1 auto;
 }
 
 .np-line {

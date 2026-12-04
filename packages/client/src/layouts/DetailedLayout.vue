@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import ProgressBar from '../components/ProgressBar.vue';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import SignalPreview from '../components/SignalPreview.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { isDynamicBackground } from '../utils/backgrounds';
@@ -28,6 +31,64 @@ const { style: backgroundStyle } = useBackgroundStyle(backgroundRef, colors, vib
 const usesDynamicBackground = computed(() =>
   isDynamicBackground(props.background)
 );
+
+const artworkImageRef = ref<HTMLImageElement | null>(null);
+const albumRatingStyle = ref<Record<string, string>>({});
+let artworkResizeObserver: ResizeObserver | null = null;
+
+function updateAlbumRatingPosition() {
+  const image = artworkImageRef.value;
+  const container = image?.parentElement;
+  if (!image || !container || !image.naturalWidth || !image.naturalHeight) {
+    albumRatingStyle.value = {};
+    return;
+  }
+
+  const imageRect = image.getBoundingClientRect();
+  const containerRect = container.getBoundingClientRect();
+  if (!imageRect.width || !imageRect.height) return;
+
+  // Match object-fit: contain's centered painted rectangle, not the full
+  // square image box (which can include substantial letterboxing).
+  const scale = Math.min(
+    imageRect.width / image.naturalWidth,
+    imageRect.height / image.naturalHeight,
+  );
+  const paintedWidth = image.naturalWidth * scale;
+  const paintedHeight = image.naturalHeight * scale;
+  albumRatingStyle.value = {
+    left: `${imageRect.left - containerRect.left + (imageRect.width - paintedWidth) / 2}px`,
+    top: `${imageRect.top - containerRect.top + (imageRect.height - paintedHeight) / 2 + paintedHeight + 8}px`,
+    width: `${paintedWidth}px`,
+  };
+}
+
+watch(
+  [() => props.artworkUrl, usesDynamicBackground],
+  async () => {
+    await nextTick();
+    artworkResizeObserver?.disconnect();
+    artworkResizeObserver = null;
+    const image = artworkImageRef.value;
+    if (!image) {
+      albumRatingStyle.value = {};
+      return;
+    }
+
+    updateAlbumRatingPosition();
+    if (typeof ResizeObserver !== 'undefined') {
+      artworkResizeObserver = new ResizeObserver(updateAlbumRatingPosition);
+      artworkResizeObserver.observe(image);
+      if (image.parentElement) artworkResizeObserver.observe(image.parentElement);
+    }
+  },
+  { immediate: true, flush: 'post' },
+);
+
+onUnmounted(() => {
+  artworkResizeObserver?.disconnect();
+  artworkResizeObserver = null;
+});
 </script>
 
 <template>
@@ -43,20 +104,23 @@ const usesDynamicBackground = computed(() =>
       <div class="artwork-container">
       <img
         v-if="artworkUrl"
+        ref="artworkImageRef"
         :src="artworkUrl"
         :alt="track?.album || 'Album artwork'"
         class="artwork"
+        @load="updateAlbumRatingPosition"
       />
       <div v-else class="artwork-placeholder">
         <svg viewBox="0 0 24 24" fill="currentColor">
           <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
         </svg>
       </div>
+      <AlbumRatingMetadata v-if="track" :style="albumRatingStyle" />
     </div>
 
     <div class="info-container">
       <div v-if="track" class="track-info">
-        <h1 class="title">{{ track.title }}</h1>
+        <h1 class="title">{{ track.title }}<TrackFavoriteIcon /></h1>
         <p class="artist">{{ track.artist }}</p>
         <p class="album">{{ track.album }}</p>
       </div>
@@ -72,6 +136,7 @@ const usesDynamicBackground = computed(() =>
           :duration="duration"
           :show-time="true"
         />
+        <UpNext class="up-next-preview" show-artist />
       </div>
 
       <SignalPreview />
@@ -93,20 +158,23 @@ const usesDynamicBackground = computed(() =>
     <div class="artwork-container">
       <img
         v-if="artworkUrl"
+        ref="artworkImageRef"
         :src="artworkUrl"
         :alt="track?.album || 'Album artwork'"
         class="artwork"
+        @load="updateAlbumRatingPosition"
       />
       <div v-else class="artwork-placeholder">
         <svg viewBox="0 0 24 24" fill="currentColor">
           <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
         </svg>
       </div>
+      <AlbumRatingMetadata v-if="track" :style="albumRatingStyle" />
     </div>
 
     <div class="info-container">
       <div v-if="track" class="track-info">
-        <h1 class="title">{{ track.title }}</h1>
+        <h1 class="title">{{ track.title }}<TrackFavoriteIcon /></h1>
         <p class="artist">{{ track.artist }}</p>
         <p class="album">{{ track.album }}</p>
       </div>
@@ -122,6 +190,7 @@ const usesDynamicBackground = computed(() =>
           :duration="duration"
           :show-time="true"
         />
+        <UpNext class="up-next-preview" show-artist />
       </div>
 
       <SignalPreview />
@@ -172,12 +241,18 @@ const usesDynamicBackground = computed(() =>
 }
 
 .artwork-container {
+  position: relative;
   flex-shrink: 0;
   aspect-ratio: 1;
   max-height: 70vh;
   width: calc(100% * var(--artwork-scale, 1));
   max-width: 100%;
   align-self: center;
+}
+
+.artwork-container :deep(.album-rating-metadata) {
+  position: absolute;
+  margin-top: 0;
 }
 
 @media (min-width: 768px) and (min-aspect-ratio: 1/1) {
@@ -273,6 +348,11 @@ const usesDynamicBackground = computed(() =>
 
 .progress-container {
   margin-bottom: 2rem;
+}
+
+.progress-container :deep(.up-next-preview) {
+  margin-top: 0.4rem;
+  font-size: calc(var(--text-sm) * var(--font-scale, 1));
 }
 
 .zone-indicator {
