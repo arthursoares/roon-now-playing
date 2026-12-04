@@ -18,7 +18,8 @@ import { AlbumHistoryStore } from './albumHistory.js';
 import { CodexAuthService } from './codexAuth.js';
 import { createCodexAccountRouter } from './routes/codex.js';
 import { CodexFactsService } from './codexFacts.js';
-import { AudioSignalControl, createAudioSignalAdminRouter, createAudioSignalRouter } from './routes/audioSignal.js';
+import { createAudioSignalAdminRouter, createAudioSignalRouter } from './routes/audioSignal.js';
+import { AudioSignalRegistry } from './audioSignalRegistry.js';
 import { startAudioSignalMdns, type AudioSignalMdnsAdvertisement } from './audioSignalMdns.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -76,19 +77,27 @@ async function main(): Promise<void> {
   wsManager.setExternalSourceManager(externalSourceManager);
 
   const audioSignalToken = process.env.AUDIO_SIGNAL_TOKEN;
-  const audioSignalControl = audioSignalToken
-    ? new AudioSignalControl(process.env.DATA_DIR || './config', process.env.AUDIO_SIGNAL_ROON_OUTPUT_ID)
+  const audioSignalEnabled = Boolean(audioSignalToken) || process.env.AUDIO_SIGNAL_ENABLED === 'true';
+  const audioSignalRegistry = audioSignalEnabled
+    ? new AudioSignalRegistry(process.env.DATA_DIR || './config', {
+      enabled: true,
+      legacyToken: audioSignalToken,
+      legacyOutputId: process.env.AUDIO_SIGNAL_ROON_OUTPUT_ID,
+    })
     : null;
   const listAudioSignalOutputs = () => roonClient?.getAudioSignalOutputs() ?? [];
-  app.use('/api/admin/audio-signal', createAudioSignalAdminRouter(audioSignalControl, listAudioSignalOutputs));
-  if (audioSignalToken && audioSignalControl) {
+  app.use('/api/admin/audio-signal', createAudioSignalAdminRouter(audioSignalRegistry, listAudioSignalOutputs));
+  if (audioSignalRegistry) {
     const externalZoneId = process.env.AUDIO_SIGNAL_EXTERNAL_ZONE_ID;
     app.use('/api/experimental/audio-signal', createAudioSignalRouter({
-      token: audioSignalToken,
-      control: audioSignalControl,
-      resolveZone: (outputId) => {
+      registry: audioSignalRegistry,
+      resolveZone: (outputId, helperId) => {
         if (roonClient && outputId) return roonClient.getPlayingZoneForOutput(outputId);
-        if (externalZoneId && externalSourceManager.getNowPlaying(externalZoneId)?.state === 'playing') {
+        if (
+          helperId === 'legacy'
+          && externalZoneId
+          && externalSourceManager.getNowPlaying(externalZoneId)?.state === 'playing'
+        ) {
           return externalZoneId;
         }
         return null;
@@ -169,7 +178,7 @@ async function main(): Promise<void> {
     const address = server.address();
     const port = address && typeof address === 'object' ? address.port : PORT;
     logger.info(`Server running at http://${HOST}:${port}`);
-    if (audioSignalToken && process.env.AUDIO_SIGNAL_MDNS === 'true') {
+    if (audioSignalRegistry && process.env.AUDIO_SIGNAL_MDNS === 'true') {
       audioSignalMdns = startAudioSignalMdns({
         listeningPort: port,
         advertisedPort: process.env.AUDIO_SIGNAL_MDNS_PORT,
