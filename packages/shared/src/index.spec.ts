@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BACKGROUNDS,
   BACKGROUND_CONFIG,
+  DEFAULT_CYCLE_LAYOUTS,
   DEFAULT_DISPLAY_SETTINGS,
   DEFAULT_FACTS_PROMPT,
   FONTS,
@@ -26,8 +27,14 @@ describe('shared configuration registries', () => {
       'basic',
       'album-wall',
       'album-gallery',
+      'vu',
+      'spectrum',
     ]);
     expect(new Set(LAYOUTS).size).toBe(LAYOUTS.length);
+  });
+
+  it('keeps dedicated audio layouts out of the default tap cycle', () => {
+    expect(DEFAULT_CYCLE_LAYOUTS).toEqual(LAYOUTS.filter((layout) => layout !== 'vu' && layout !== 'spectrum'));
   });
 
   it('keeps the font registry and metadata in sync', () => {

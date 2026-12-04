@@ -18,6 +18,8 @@ import { AlbumHistoryStore } from './albumHistory.js';
 import { CodexAuthService } from './codexAuth.js';
 import { createCodexAccountRouter } from './routes/codex.js';
 import { CodexFactsService } from './codexFacts.js';
+import { AudioSignalControl, createAudioSignalAdminRouter, createAudioSignalRouter } from './routes/audioSignal.js';
+import { startAudioSignalMdns, type AudioSignalMdnsAdvertisement } from './audioSignalMdns.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -72,6 +74,27 @@ async function main(): Promise<void> {
 
   // Connect external source manager to WebSocket
   wsManager.setExternalSourceManager(externalSourceManager);
+
+  const audioSignalToken = process.env.AUDIO_SIGNAL_TOKEN;
+  const audioSignalControl = audioSignalToken ? new AudioSignalControl(process.env.DATA_DIR || './config') : null;
+  app.use('/api/admin/audio-signal', createAudioSignalAdminRouter(audioSignalControl));
+  if (audioSignalToken && audioSignalControl) {
+    const outputId = process.env.AUDIO_SIGNAL_ROON_OUTPUT_ID;
+    const externalZoneId = process.env.AUDIO_SIGNAL_EXTERNAL_ZONE_ID;
+    app.use('/api/experimental/audio-signal', createAudioSignalRouter({
+      token: audioSignalToken,
+      control: audioSignalControl,
+      resolveZone: () => {
+        if (roonClient && outputId) return roonClient.getPlayingZoneForOutput(outputId);
+        if (externalZoneId && externalSourceManager.getNowPlaying(externalZoneId)?.state === 'playing') {
+          return externalZoneId;
+        }
+        return null;
+      },
+      listOutputs: () => roonClient?.getAudioSignalOutputs() ?? [],
+      forward: (zoneId, signal) => wsManager.publishAudioSignal(zoneId, signal),
+    }));
+  }
 
   // API routes. Raise the body limit above the 100kb default so external-source
   // pushers can include embedded artwork (base64 / data: URLs) in now-playing
@@ -139,8 +162,18 @@ async function main(): Promise<void> {
   }
 
   // Start HTTP server
+  let audioSignalMdns: AudioSignalMdnsAdvertisement | null = null;
   server.listen(PORT, HOST, () => {
-    logger.info(`Server running at http://${HOST}:${PORT}`);
+    const address = server.address();
+    const port = address && typeof address === 'object' ? address.port : PORT;
+    logger.info(`Server running at http://${HOST}:${port}`);
+    if (audioSignalToken && process.env.AUDIO_SIGNAL_MDNS === 'true') {
+      audioSignalMdns = startAudioSignalMdns({
+        listeningPort: port,
+        advertisedPort: process.env.AUDIO_SIGNAL_MDNS_PORT,
+        logger,
+      });
+    }
     if (roonClient) {
       logger.info('Waiting for Roon Core pairing...');
     } else {
@@ -154,6 +187,7 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(`${signal} received, shutting down...`);
+    audioSignalMdns?.stop();
     await codexFacts?.dispose();
     await codexAuth?.dispose();
     server.close(() => {

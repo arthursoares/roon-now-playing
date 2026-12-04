@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   LAYOUTS,
+  DEFAULT_CYCLE_LAYOUTS,
   FONTS,
   BACKGROUNDS,
   FONT_CONFIG,
@@ -38,6 +39,7 @@ const isConnected = computed(() => screen.value !== null);
 const zones = computed<Zone[]>(() => wsState.value.zones);
 
 function getLayoutDisplayName(layout: LayoutType): string {
+  if (layout === 'vu') return 'VU';
   return layout.charAt(0).toUpperCase() + layout.slice(1).replace(/-/g, ' ');
 }
 
@@ -134,34 +136,19 @@ function onArtworkScaleOverrideChange(event: Event): void {
   }, 300);
 }
 
+const cycleLayouts = computed<readonly LayoutType[]>(() => screen.value?.enabledLayouts ?? DEFAULT_CYCLE_LAYOUTS);
+
 function toggleLayout(layoutName: LayoutType): void {
-  const current = screen.value?.enabledLayouts ?? [...LAYOUTS];
-  const index = current.indexOf(layoutName);
-
-  if (index > -1) {
-    // Don't allow deselecting the last one
-    if (current.length <= 1) return;
-    const updated = current.filter((l) => l !== layoutName);
-    pushSetting({ enabledLayouts: updated });
-  } else {
-    const updated = [...current, layoutName];
-    // If all layouts are now selected, send null (means "all")
-    if (updated.length === LAYOUTS.length) {
-      pushSetting({ enabledLayouts: null });
-    } else {
-      pushSetting({ enabledLayouts: updated });
-    }
-  }
-}
-
-function isLayoutEnabled(layoutName: LayoutType): boolean {
-  const enabled = screen.value?.enabledLayouts;
-  if (!enabled) return true; // null = all enabled
-  return enabled.includes(layoutName);
+  const current = cycleLayouts.value;
+  const updated = current.includes(layoutName)
+    ? current.filter((layout) => layout !== layoutName)
+    : [...current, layoutName];
+  if (updated.length === 0) return;
+  pushSetting({ enabledLayouts: updated });
 }
 
 function selectAllLayouts(): void {
-  pushSetting({ enabledLayouts: null });
+  pushSetting({ enabledLayouts: [...LAYOUTS] });
 }
 
 // Auto-clear errors
@@ -351,8 +338,8 @@ watch(error, (val) => {
               v-for="l in LAYOUTS"
               :key="l"
               class="option-btn"
-              :class="{ active: isLayoutEnabled(l) }"
-              :disabled="isLayoutEnabled(l) && (screen.enabledLayouts?.length ?? LAYOUTS.length) <= 1"
+              :class="{ active: cycleLayouts.includes(l) }"
+              :disabled="cycleLayouts.includes(l) && cycleLayouts.length <= 1"
               @click="toggleLayout(l)"
             >
               {{ getLayoutDisplayName(l) }}

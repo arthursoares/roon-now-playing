@@ -10,7 +10,8 @@ A now-playing display for Roon and other music sources. Shows real-time album ar
 
 - Real-time album artwork and track metadata display
 - Multiple simultaneous clients viewing different zones
-- Eleven display layouts including Album Wall, Album Gallery, and AI-powered Facts layouts
+- Display layouts including Album Wall, Album Gallery, and AI-powered Facts layouts
+- Experimental stereo VU and spectrum meters for Linux playback devices with a USB DAC. [Setup guide](docs/audio-signal-pilot.md)
 - Fourteen background options with dynamic color extraction
 - Seventeen customizable font families
 - AI-generated facts through Anthropic, OpenAI, OpenRouter, or a local model, plus optional ChatGPT (Codex) web research with sources
@@ -79,7 +80,8 @@ pnpm dev
 | Parameter | Values | Description |
 |-----------|--------|-------------|
 | `zone` | Zone name or ID | Auto-select zone (e.g., `?zone=Living%20Room`) |
-| `layout` | `detailed`, `minimal`, `fullscreen`, `ambient`, `cover`, `facts-columns`, `facts-overlay`, `facts-carousel`, `basic`, `album-wall`, `album-gallery` | Display layout |
+| `layout` | See [Layouts](#layouts) for available values | Display layout |
+| `signal` | `stereo`, `spectrum` | Add compact meters to Detailed or Ambient with the [experimental helper](docs/audio-signal-pilot.md) |
 | `background` | See [Backgrounds](#backgrounds) section | Background style |
 | `font` | See [Fonts](#fonts) section | Font family |
 
@@ -105,10 +107,16 @@ Example: `http://localhost:3000/?zone=Office&layout=detailed&background=gradient
 | `basic` | Legacy-compatible layout for older browsers (iOS 12+). Artwork with title, artist, album, and progress bar. Auto-adapts to portrait/landscape. |
 | `album-wall` | A prominent current album with a gallery of recent albums from the selected zone. History persists across restarts and supports Roon and external sources. |
 | `album-gallery` | Covers-only mosaic using up to 12 recent albums. Square artwork repeats to fill a dense screen-wide grid; the viewport clips the outer tiles. |
+| `vu` | Dedicated stereo needle meters with a compact artwork, track, progress, and DAC strip. |
+| `spectrum` | Dedicated 24-band spectrum analyzer with the same now-playing strip. |
 
 **Note:** Facts layouts require an LLM provider configured in the Admin panel. Supported providers: Anthropic, OpenAI, OpenRouter, Local LLM (Ollama/LM Studio), and ChatGPT (Codex) when the [optional runtime](docs/codex-device-login.md) is enabled.
 
 **Note:** The `basic` layout is designed for older browsers like iOS 12 Safari. It avoids modern CSS features (gap, aspect-ratio, backdrop-filter) for maximum compatibility on legacy devices used as dedicated displays.
+
+### Experimental audio meters
+
+Choose **VU** or **Spectrum** for a dedicated instrument with a now-playing strip. Use Detailed or Ambient with `?signal=stereo` or `?signal=spectrum` to keep the larger album artwork. These options use a helper running on the Linux device connected to the DAC. The display can run on a separate device. [Pair the helper and choose a display](docs/audio-signal-pilot.md)
 
 ### Album Wall and Album Gallery
 
@@ -252,6 +260,10 @@ Environment variables (or `.env` file):
 | `PORT` | `3000` | HTTP server port |
 | `HOST` | `0.0.0.0` | Server bind address |
 | `ROON_ENABLED` | `true` | Set to `false` to disable Roon and run in external-sources-only mode |
+| `AUDIO_SIGNAL_TOKEN` | Unset | Shared token that opts the server into [experimental audio meters](docs/audio-signal-pilot.md) |
+| `AUDIO_SIGNAL_ROON_OUTPUT_ID` | Unset | Stable Roon output ID for the helper's USB DAC |
+| `AUDIO_SIGNAL_MDNS` | `false` | Set to `true` to advertise the meter receiver on the local network with [DNS-SD](docs/audio-signal-pilot.md#find-the-server) |
+| `AUDIO_SIGNAL_MDNS_PORT` | Server port | Override the port in the advertisement when the LAN-facing port differs |
 | `DATA_DIR` | `./config` | Directory for persistent config (Roon state, client names, etc.) |
 | `ARTWORK_CACHE_DIR` | `./cache` | Artwork cache directory |
 | `LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error` |

@@ -1,4 +1,4 @@
-import { ref, onMounted, onUnmounted, type Ref } from 'vue';
+import { ref, shallowRef, unref, onMounted, onUnmounted, type Ref } from 'vue';
 import { DEFAULT_DISPLAY_SETTINGS } from '@roon-screen-cover/shared';
 import type {
   ServerMessage,
@@ -12,6 +12,7 @@ import type {
   ClientMetadata,
   DisplaySettings,
   RecentAlbum,
+  AudioSignalFrame,
 } from '@roon-screen-cover/shared';
 import { useClientId } from './useClientId';
 
@@ -52,6 +53,7 @@ export interface UseWebSocketOptions {
   background?: Ref<BackgroundType>;
   zoneId?: Ref<string | null>;
   zoneName?: Ref<string | null>;
+  audioSignal?: boolean | Readonly<Ref<boolean>>;
   onRemoteSettings?: (settings: {
     layout?: LayoutType;
     font?: FontType;
@@ -67,6 +69,7 @@ export interface UseWebSocketOptions {
 
 export function useWebSocket(options: UseWebSocketOptions = {}) {
   const clientId = useClientId();
+  const audioSignal = shallowRef<AudioSignalFrame | null>(null);
 
   const state = ref<WebSocketState>({
     connected: false,
@@ -85,6 +88,25 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
   let reconnectTimeout: number | null = null;
   let subscribedZoneId: string | null = null;
   let subscribedZoneName: string | null = null;
+  let audioSignalExpiry: number | null = null;
+
+  function requestsAudioSignal(): boolean {
+    return unref(options.audioSignal) === true;
+  }
+
+  function clearAudioSignal(): void {
+    if (audioSignalExpiry !== null) {
+      window.clearTimeout(audioSignalExpiry);
+      audioSignalExpiry = null;
+    }
+    audioSignal.value = null;
+  }
+
+  function setAudioSignal(frame: AudioSignalFrame): void {
+    if (audioSignalExpiry !== null) window.clearTimeout(audioSignalExpiry);
+    audioSignal.value = frame;
+    audioSignalExpiry = window.setTimeout(clearAudioSignal, 1000);
+  }
 
   function getWebSocketUrl(): string {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -105,6 +127,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
       zoneName: subscribedZoneName,
       userAgent: navigator.userAgent,
       isAdmin: options.isAdmin,
+      ...(requestsAudioSignal() ? { audioSignal: true } : {}),
     };
 
     ws.send(JSON.stringify(metadata));
@@ -136,6 +159,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     ws.onclose = () => {
       console.log('[WS] Disconnected');
       state.value.connected = false;
+      clearAudioSignal();
       ws = null;
       scheduleReconnect();
     };
@@ -189,6 +213,18 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
               track: message.track,
               seek_position: message.seek_position,
             };
+            if (message.state !== 'playing') clearAudioSignal();
+          }
+          break;
+
+        case 'audio_signal':
+          if (
+            requestsAudioSignal()
+            && message.zone_id === subscribedZoneId
+            && state.value.nowPlaying?.zone_id === message.zone_id
+            && state.value.nowPlaying.state === 'playing'
+          ) {
+            setAudioSignal(message.signal);
           }
           break;
 
@@ -276,6 +312,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     if (subscribedZoneId !== zoneId) {
       state.value.nowPlaying = null;
       state.value.albumHistory = [];
+      clearAudioSignal();
     }
     subscribedZoneId = zoneId;
     subscribedZoneName = zoneName || null;
@@ -289,16 +326,19 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     subscribedZoneName = null;
     state.value.nowPlaying = null;
     state.value.albumHistory = [];
+    clearAudioSignal();
     send({ type: 'unsubscribe' });
     // Update metadata to reflect zone change
     sendMetadata();
   }
 
   function updateMetadata(): void {
+    if (!requestsAudioSignal()) clearAudioSignal();
     sendMetadata();
   }
 
   function disconnect(): void {
+    clearAudioSignal();
     if (reconnectTimeout) {
       clearTimeout(reconnectTimeout);
       reconnectTimeout = null;
@@ -319,6 +359,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
 
   return {
     state,
+    audioSignal,
     clientId,
     subscribeToZone,
     unsubscribe,

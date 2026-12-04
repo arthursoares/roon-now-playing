@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import ProgressBar from '../components/ProgressBar.vue';
 import DynamicBackground from '../components/DynamicBackground.vue';
+import SignalPreview from '../components/SignalPreview.vue';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { isDynamicBackground } from '../utils/backgrounds';
@@ -72,6 +73,8 @@ const usesDynamicBackground = computed(() =>
         />
       </div>
 
+      <SignalPreview />
+
       <div class="zone-indicator">
         <span class="zone-name">{{ zoneName }}</span>
         <span v-if="isPlaying" class="playing-indicator">
@@ -119,6 +122,8 @@ const usesDynamicBackground = computed(() =>
           :show-time="true"
         />
       </div>
+
+      <SignalPreview />
 
       <div class="zone-indicator">
         <span class="zone-name">{{ zoneName }}</span>

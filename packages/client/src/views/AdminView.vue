@@ -107,6 +107,16 @@ const sourcesCurrentKey = ref('');
 const generatedSourceKey = ref('');
 const sourcesError = ref<string | null>(null);
 
+interface AudioSignalControl {
+  configured: boolean;
+  enabled: boolean;
+  mode: 'running' | 'paused' | 'disabled';
+}
+
+const audioSignalControl = ref<AudioSignalControl | null>(null);
+const audioSignalControlSaving = ref(false);
+const audioSignalControlError = ref<string | null>(null);
+
 // Display settings state
 const displaySettings = ref<DisplaySettings>({ ...DEFAULT_DISPLAY_SETTINGS });
 const displaySettingsLoading = ref(true);
@@ -258,6 +268,7 @@ async function pushSetting(
 }
 
 function getLayoutDisplayName(layout: LayoutType): string {
+  if (layout === 'vu') return 'VU';
   return layout.charAt(0).toUpperCase() + layout.slice(1).replace(/-/g, ' ');
 }
 
@@ -540,6 +551,43 @@ async function loadSourcesData(): Promise<void> {
   sourcesLoading.value = false;
 }
 
+async function loadAudioSignalControl(): Promise<void> {
+  try {
+    const response = await fetch('/api/admin/audio-signal');
+    if (response.ok) {
+      audioSignalControl.value = await response.json() as AudioSignalControl;
+    }
+  } catch (error) {
+    console.error('Failed to load audio signal control:', error);
+  }
+}
+
+async function toggleAudioSignalControl(): Promise<void> {
+  if (!audioSignalControl.value) return;
+  await updateAudioSignalControl(audioSignalControl.value.mode === 'running' ? 'paused' : 'running');
+}
+
+async function updateAudioSignalControl(mode: AudioSignalControl['mode']): Promise<void> {
+  audioSignalControlSaving.value = true;
+  audioSignalControlError.value = null;
+  try {
+    const response = await fetch('/api/admin/audio-signal', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message || data.error || 'Failed to update audio signal helper');
+    }
+    audioSignalControl.value = data as AudioSignalControl;
+  } catch (error) {
+    audioSignalControlError.value = error instanceof Error ? error.message : 'Failed to update audio signal helper';
+  } finally {
+    audioSignalControlSaving.value = false;
+  }
+}
+
 async function toggleRequireApiKey(): Promise<void> {
   sourcesConfigSaving.value = true;
   try {
@@ -616,6 +664,7 @@ function formatLastSeen(timestamp: string | number): string {
 onMounted(() => {
   loadFactsConfig();
   loadSourcesData();
+  loadAudioSignalControl();
   loadDisplaySettings();
 });
 </script>
@@ -1344,6 +1393,49 @@ onMounted(() => {
         </div>
 
         <div v-else class="sources-layout">
+          <div v-if="audioSignalControl?.configured" class="config-card">
+            <h2 class="card-title">Experimental audio signal</h2>
+            <p class="card-desc">Control the paired meter helper on the audio device.</p>
+            <p v-if="audioSignalControlError" role="alert" class="message-card error">{{ audioSignalControlError }}</p>
+
+            <div class="toggle-setting">
+              <div class="toggle-info">
+                <span class="toggle-label">{{ audioSignalControl.mode === 'disabled' ? 'Disabled in Now Playing' : 'Audio capture' }}</span>
+                <p class="toggle-desc">
+                  {{ audioSignalControl.mode === 'running'
+                    ? 'Enabled for the selected DAC.'
+                    : audioSignalControl.mode === 'paused'
+                      ? 'Paused. Allow a few seconds for the helper to stop capture and analysis.'
+                      : 'Allow the helper here, then start the service on the playback device.' }}
+                </p>
+              </div>
+              <div class="audio-signal-actions">
+                <button
+                  v-if="audioSignalControl.mode === 'disabled'"
+                  type="button"
+                  class="btn-small"
+                  :disabled="audioSignalControlSaving"
+                  @click="updateAudioSignalControl('running')"
+                >{{ audioSignalControlSaving ? 'Saving...' : 'Allow helper' }}</button>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="btn-small"
+                    :disabled="audioSignalControlSaving"
+                    @click="toggleAudioSignalControl"
+                  >{{ audioSignalControlSaving ? 'Saving...' : audioSignalControl.mode === 'running' ? 'Pause helper' : 'Resume helper' }}</button>
+                  <button
+                    type="button"
+                    class="btn-small btn-warning"
+                    :disabled="audioSignalControlSaving"
+                    @click="updateAudioSignalControl('disabled')"
+                  >Disable helper</button>
+                </template>
+              </div>
+            </div>
+            <p v-if="audioSignalControl.mode !== 'disabled'" class="toggle-desc">Disabling stops the helper process. To use it again, allow it here and then start it locally.</p>
+          </div>
+
           <!-- API Key Configuration Card -->
           <div class="config-card">
             <h2 class="card-title">API Configuration</h2>
@@ -2762,6 +2854,13 @@ onMounted(() => {
 
 .toggle-info {
   flex: 1;
+}
+
+.audio-signal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .toggle-label {

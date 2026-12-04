@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, nextTick, ref, type App } from 'vue';
+import { createApp, nextTick, ref, shallowRef, unref, type App, type Ref } from 'vue';
 import NowPlayingView from './NowPlayingView.vue';
 
 const socketMock = vi.hoisted(() => ({
@@ -8,7 +8,10 @@ const socketMock = vi.hoisted(() => ({
     zoneName?: string;
   }) => void) | undefined,
   subscribeToZone: vi.fn(),
+  audioSignalRequested: false as boolean | Readonly<Ref<boolean>>,
 }));
+
+const wsAudioSignal = shallowRef(null);
 
 const wsState = ref({
   connected: false,
@@ -23,10 +26,15 @@ const wsState = ref({
 });
 
 vi.mock('../composables/useWebSocket', () => ({
-  useWebSocket: (options: { onRemoteSettings?: typeof socketMock.onRemoteSettings }) => {
+  useWebSocket: (options: {
+    onRemoteSettings?: typeof socketMock.onRemoteSettings;
+    audioSignal?: boolean | Readonly<Ref<boolean>>;
+  }) => {
     socketMock.onRemoteSettings = options.onRemoteSettings;
+    socketMock.audioSignalRequested = options.audioSignal ?? false;
     return {
       state: wsState,
+      audioSignal: wsAudioSignal,
       subscribeToZone: socketMock.subscribeToZone,
       updateMetadata: vi.fn(),
     };
@@ -46,6 +54,7 @@ describe('NowPlayingView URL zone priority', () => {
     window.history.replaceState({}, '', '/?zone=url-zone');
     socketMock.subscribeToZone.mockReset();
     socketMock.onRemoteSettings = undefined;
+    socketMock.audioSignalRequested = false;
     wsState.value = {
       connected: false,
       roonConnected: false,
@@ -83,5 +92,20 @@ describe('NowPlayingView URL zone priority', () => {
 
     expect(socketMock.subscribeToZone).toHaveBeenCalledTimes(1);
     expect(socketMock.subscribeToZone).toHaveBeenLastCalledWith('url-zone', 'URL room');
+  });
+
+  it.each([
+    ['/?signal=stereo', true],
+    ['/?signal=spectrum', true],
+    ['/?layout=vu', true],
+    ['/?layout=spectrum', true],
+    ['/?layout=ambient', false],
+    ['/?signal=unknown', false],
+  ])('opts into audio frames when the display URL needs them (%s)', (url, expected) => {
+    window.history.replaceState({}, '', url);
+    app = createApp(NowPlayingView);
+    app.mount(document.createElement('div'));
+
+    expect(unref(socketMock.audioSignalRequested)).toBe(expected);
   });
 });

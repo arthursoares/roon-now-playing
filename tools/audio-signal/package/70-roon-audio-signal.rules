@@ -1,0 +1,1 @@
+SUBSYSTEM=="usbmon", KERNEL=="usbmonBUS", GROUP="roon-audio-signal", MODE="0640"

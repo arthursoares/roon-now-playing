@@ -36,6 +36,7 @@ interface RoonZoneState {
   state: 'playing' | 'paused' | 'loading' | 'stopped';
   now_playing?: RoonNowPlaying;
   seek_position?: number;
+  outputs?: Array<{ output_id: string; display_name: string }>;
 }
 
 export interface RoonClientEvents {
@@ -63,9 +64,9 @@ export class RoonClient extends EventEmitter {
       extension_id: 'com.github.roon-now-playing',
       display_name: 'Roon Now Playing',
       display_version: '1.11.0',
-      publisher: 'roon-screen-cover',
+      publisher: 'Arthur Soares',
       email: 'noreply@example.com',
-      website: 'https://github.com/arthursoares/roon-screen-cover',
+      website: 'https://github.com/arthursoares/roon-now-playing',
       log_level: 'none',
 
       set_persisted_state: (state: Record<string, unknown>) => {
@@ -138,6 +139,23 @@ export class RoonClient extends EventEmitter {
     if (!zone) return null;
 
     return this.mapZoneToNowPlaying(zone);
+  }
+
+  getAudioSignalOutputs(): Array<{ output_id: string; display_name: string; zone_id: string }> {
+    return Array.from(this.zones.values()).flatMap((zone) => (zone.outputs ?? []).map((output) => ({
+      output_id: output.output_id,
+      display_name: output.display_name,
+      zone_id: zone.zone_id,
+    })));
+  }
+
+  getPlayingZoneForOutput(outputId: string): string | null {
+    for (const zone of this.zones.values()) {
+      if (zone.state === 'playing' && zone.outputs?.some((output) => output.output_id === outputId)) {
+        return zone.zone_id;
+      }
+    }
+    return null;
   }
 
   async getArtwork(imageKey: string): Promise<Buffer | null> {

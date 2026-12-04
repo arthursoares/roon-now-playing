@@ -1,0 +1,35 @@
+[Unit]
+Description=Roon Now Playing audio signal helper for usbmon%i
+Wants=network-online.target
+After=network-online.target systemd-modules-load.service
+ConditionPathExists=/dev/usbmon%i
+
+[Service]
+Type=simple
+User=roon-audio-signal
+Group=roon-audio-signal
+EnvironmentFile=/etc/roon-audio-signal.env
+ExecStart=/usr/local/bin/roon-audio-signal --server=${AUDIO_SIGNAL_SERVER} --card=${AUDIO_SIGNAL_CARD} --spectrum
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=10s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=/dev/usbmon%i r
+
+[Install]
+WantedBy=multi-user.target

@@ -3,6 +3,9 @@ import type { Server } from 'http';
 import type { IncomingMessage } from 'http';
 import type {
   ClientMessage,
+  ClientMetadataMessage,
+  AudioSignalFrame,
+  ServerAudioSignalMessage,
   ServerMessage,
   ServerZonesMessage,
   ServerNowPlayingMessage,
@@ -42,6 +45,7 @@ interface ClientState {
   connectedAt: number;
   userAgent: string | null;
   isAdmin: boolean;
+  audioSignal: boolean;
   fontScaleOverride?: number | null;
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
@@ -117,6 +121,7 @@ export class WebSocketManager {
         connectedAt: Date.now(),
         userAgent,
         isAdmin,
+        audioSignal: false,
         lockInteractions: false,
       };
       this.clients.set(ws, clientState);
@@ -321,19 +326,7 @@ export class WebSocketManager {
     }
   }
 
-  private handleClientMetadata(
-    clientState: ClientState,
-    message: {
-      clientId: string;
-      layout: LayoutType;
-      font: FontType;
-      background: BackgroundType;
-      zoneId: string | null;
-      zoneName: string | null;
-      userAgent: string | null;
-      isAdmin?: boolean;
-    }
-  ): void {
+  private handleClientMetadata(clientState: ClientState, message: ClientMetadataMessage): void {
     const isNewClient = !clientState.clientId;
     const oldClientId = clientState.clientId;
 
@@ -348,6 +341,7 @@ export class WebSocketManager {
     clientState.background = message.background;
     clientState.subscribedZoneId = message.zoneId;
     clientState.subscribedZoneName = message.zoneName;
+    clientState.audioSignal = message.audioSignal === true;
     if (message.userAgent) {
       clientState.userAgent = message.userAgent;
     }
@@ -537,6 +531,18 @@ export class WebSocketManager {
         clientState.ws.readyState === WebSocket.OPEN
       ) {
         clientState.ws.send(data);
+      }
+    }
+  }
+
+  publishAudioSignal(zoneId: string, signal: AudioSignalFrame): void {
+    const message: ServerAudioSignalMessage = { type: 'audio_signal', zone_id: zoneId, signal };
+    const data = JSON.stringify(message);
+    for (const client of this.clients.values()) {
+      // Meter samples expire quickly. Don't queue them behind a slow connection.
+      if (client.audioSignal && !client.isAdmin && client.subscribedZoneId === zoneId &&
+        client.ws.readyState === WebSocket.OPEN && client.ws.bufferedAmount === 0) {
+        client.ws.send(data);
       }
     }
   }
