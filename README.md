@@ -34,13 +34,24 @@ A now-playing display for Roon and other music sources. Shows real-time album ar
 docker compose up -d
 ```
 
-Or pull the image directly:
+The default Compose file serves the app at `http://localhost:3000`. To update an existing installation, keep its config and cache mounts and run:
 
 ```bash
-docker pull ghcr.io/arthursoares/roon-now-playing:latest
+docker compose pull
+docker compose up -d
 ```
 
-Then open `http://localhost:3000` in your browser.
+#### Choosing an image tag
+
+The [container registry](https://github.com/arthursoares/roon-now-playing/pkgs/container/roon-now-playing) publishes the server image for Linux AMD64 and ARM64.
+
+- `ghcr.io/arthursoares/roon-now-playing:main` tracks successful builds of the default branch. The workflow also updates `latest` from successful default-branch and versioned builds.
+- A Git tag such as `v1.11.0` publishes versioned image tags such as `:1.11.0`. Pin an image digest for an exact registry build.
+- The [Docker workflow](.github/workflows/docker-publish.yml) publishes `:pr-<number>` previews for `feat/` pull requests targeting `main`.
+
+The playback-device helper is a separate ARM64 archive from the [Quality workflow](https://github.com/arthursoares/roon-now-playing/actions/workflows/quality.yml). Use the artifact from the same commit as the server image. [Audio meter setup](docs/audio-signal-pilot.md#enable-the-receiver)
+
+If you use Linux host networking for Roon discovery, remove the Compose `ports` section. The app listens directly on the Docker host's configured `PORT`. [Docker host networking](https://docs.docker.com/engine/network/drivers/host/)
 
 ### Manual Installation
 
@@ -260,9 +271,10 @@ Environment variables (or `.env` file):
 | `PORT` | `3000` | HTTP server port |
 | `HOST` | `0.0.0.0` | Server bind address |
 | `ROON_ENABLED` | `true` | Set to `false` to disable Roon and run in external-sources-only mode |
-| `AUDIO_SIGNAL_TOKEN` | Unset | Shared token that opts the server into [experimental audio meters](docs/audio-signal-pilot.md) |
-| `AUDIO_SIGNAL_ROON_OUTPUT_ID` | Unset | Stable Roon output ID for the helper's USB DAC |
-| `AUDIO_SIGNAL_MDNS` | `false` | Set to `true` to advertise the meter receiver on the local network with [DNS-SD](docs/audio-signal-pilot.md#find-the-server) |
+| `AUDIO_SIGNAL_ENABLED` | `false` | Set to `true` to enable registration for [experimental audio meter helpers](docs/audio-signal-pilot.md) |
+| `AUDIO_SIGNAL_TOKEN` | Unset | Existing helper token for installations configured before per-helper registration |
+| `AUDIO_SIGNAL_ROON_OUTPUT_ID` | Unset | Initial Roon output fallback for the existing helper. A selection in Admin takes precedence. |
+| `AUDIO_SIGNAL_MDNS` | `false` | Set to `true` for [DNS-SD advertising](docs/audio-signal-pilot.md#find-the-server) on a native host with a publisher |
 | `AUDIO_SIGNAL_MDNS_PORT` | Server port | Override the port in the advertisement when the LAN-facing port differs |
 | `DATA_DIR` | `./config` | Directory for persistent config (Roon state, client names, etc.) |
 | `ARTWORK_CACHE_DIR` | `./cache` | Artwork cache directory |

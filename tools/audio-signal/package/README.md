@@ -34,8 +34,8 @@ fi
 ```
 
 Edit `/etc/roon-audio-signal.env` as root. Set the server URL, ALSA card ID,
-and the same random token configured as `AUDIO_SIGNAL_TOKEN` on Roon Now
-Playing. Keep the file owned by root with mode `0600`.
+and the token issued for this helper in Now Playing Admin. Keep the file owned
+by root with mode `0600`.
 
 If the server advertises its HTTP receiver on the local network, run
 `./roon-audio-signal --discover` with `avahi-browse` and a running Avahi daemon

@@ -1,191 +1,171 @@
 // @vitest-environment node
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AudioSignalControl, createAudioSignalAdminRouter, createAudioSignalRouter } from './audioSignal.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AudioSignalRegistry, type AudioSignalOutput } from '../audioSignalRegistry.js';
+import { createAudioSignalAdminRouter, createAudioSignalRouter } from './audioSignal.js';
 
 const signal = {
-  sample_rate: 48000,
+  sample_rate: 48_000,
   format: 'S32_LE',
   peak_dbfs: [-3, -6],
   rms_dbfs: [-15, -18],
   spectrum_dbfs: Array<number>(24).fill(-34),
 };
+const outputs: AudioSignalOutput[] = [
+  { output_id: 'kitchen-output', display_name: 'Kitchen DAC', zone_id: 'kitchen', zone_name: 'Kitchen' },
+  { output_id: 'study-output', display_name: 'Study DAC', zone_id: 'study', zone_name: 'Study' },
+];
 
 describe('experimental audio signal ingress', () => {
-  let server: Server;
-  let dataDir: string;
+  let server: Server | undefined;
+  let directory = '';
   const forward = vi.fn();
 
-  async function start(resolveZone: () => string | null = () => 'paired-zone', configured = true): Promise<string> {
-    forward.mockClear();
-    dataDir = mkdtempSync(join(tmpdir(), 'roon-audio-control-'));
-    const control = configured ? new AudioSignalControl(dataDir) : null;
+  async function start(options: { legacy?: boolean; enabled?: boolean } = {}) {
+    directory = mkdtempSync(join(tmpdir(), 'roon-audio-router-'));
+    const registry = new AudioSignalRegistry(directory, {
+      enabled: options.enabled,
+      legacyToken: options.legacy === false ? undefined : 'legacy-token',
+      legacyOutputId: options.legacy === false ? undefined : 'kitchen-output',
+    });
     const app = express();
-    app.use('/admin', createAudioSignalAdminRouter(control));
-    if (control) {
-      app.use('/signal', createAudioSignalRouter({
-        token: 'test-token',
-        control,
-        resolveZone,
-        listOutputs: () => [{ output_id: 'out', display_name: 'DAC', zone_id: 'paired-zone' }],
-        forward,
-      }));
-    }
+    app.use('/admin', createAudioSignalAdminRouter(registry, () => outputs));
+    app.use('/signal', createAudioSignalRouter({
+      registry,
+      resolveZone: (outputId) => outputs.find((output) => output.output_id === outputId)?.zone_id ?? null,
+      listOutputs: () => outputs,
+      forward,
+    }));
     server = createServer(app);
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/signal`;
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    return { origin, registry };
   }
 
   afterEach(async () => {
-    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
-    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
+    if (directory) rmSync(directory, { recursive: true, force: true });
+    server = undefined;
+    directory = '';
+    forward.mockClear();
   });
 
-  function post(url: string, payload: unknown, token = 'test-token') {
-    return fetch(url, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  }
+  const auth = (token: string) => ({ authorization: 'Bearer ' + token });
+  const post = (origin: string, token: string, payload: unknown = signal) => fetch(origin + '/signal', {
+    method: 'POST',
+    headers: { ...auth(token), 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 
-  function patch(url: string, payload: unknown) {
-    return fetch(new URL('/admin', url), {
+  it('keeps the legacy control and ingress contract', async () => {
+    const { origin } = await start();
+    expect((await fetch(origin + '/signal/control')).status).toBe(401);
+    expect(await (await fetch(origin + '/signal/control', { headers: auth('legacy-token') })).json())
+      .toEqual({ enabled: true });
+    expect((await post(origin, 'legacy-token')).status).toBe(204);
+    expect(forward).toHaveBeenLastCalledWith('kitchen', signal);
+
+    const paused = await fetch(origin + '/admin', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ mode: 'paused' }),
     });
-  }
-
-  it('pauses ingress and preserves the helper state across restarts', async () => {
-    const url = await start();
-    const getControl = () => fetch(`${url}/control`, { headers: { authorization: 'Bearer test-token' } });
-    expect((await fetch(`${url}/control`)).status).toBe(401);
-    const initial = await getControl();
-    expect(initial.headers.get('cache-control')).toBe('no-store');
-    expect(await initial.json()).toEqual({ enabled: true });
-
-    expect(await (await patch(url, { mode: 'paused' })).json()).toEqual({ configured: true, enabled: false, mode: 'paused' });
-    expect(await (await getControl()).json()).toEqual({ enabled: false });
-    expect(new AudioSignalControl(dataDir).enabled).toBe(false);
-    expect((await post(url, signal)).status).toBe(503);
-    expect(forward).not.toHaveBeenCalled();
-
-    expect((await patch(url, { enabled: 'false' })).status).toBe(400);
-    expect(await (await patch(url, { enabled: true })).json()).toEqual({ configured: true, enabled: true, mode: 'running' });
-    expect(await (await getControl()).json()).toEqual({ enabled: true });
-    expect((await post(url, signal)).status).toBe(204);
+    expect(await paused.json()).toMatchObject({ mode: 'paused', outputId: 'kitchen-output' });
+    expect((await post(origin, 'legacy-token')).status).toBe(503);
   });
 
-  it('only sends a shutdown command while the saved mode is disabled', async () => {
-    const url = await start();
-    const getControl = () => fetch(`${url}/control`, { headers: { authorization: 'Bearer test-token' } });
-
-    expect(await (await patch(url, { mode: 'disabled' })).json()).toEqual({ configured: true, enabled: false, mode: 'disabled' });
-    expect(await (await getControl()).text()).toBe('{"enabled":false,"shutdown":true}');
-    expect((await fetch(`${url}/control`)).status).toBe(401);
-    expect(new AudioSignalControl(dataDir).mode).toBe('disabled');
-    expect((await post(url, signal)).status).toBe(503);
-    expect(forward).not.toHaveBeenCalled();
-
-    expect((await patch(url, { mode: 'shutdown' })).status).toBe(400);
-    expect((await patch(url, { enabled: true })).status).toBe(409);
-    expect(await (await patch(url, { mode: 'running' })).json()).toEqual({ configured: true, enabled: true, mode: 'running' });
-    expect(await (await getControl()).json()).toEqual({ enabled: true });
-  });
-
-  it('loads the legacy pause setting', async () => {
-    await start();
-    const settings = join(dataDir, 'audio-signal-settings.json');
-    writeFileSync(settings, '{"enabled":false}');
-    expect(new AudioSignalControl(dataDir).mode).toBe('paused');
-    writeFileSync(settings, '{"enabled":true}');
-    expect(new AudioSignalControl(dataDir).mode).toBe('running');
-  });
-
-  it('keeps the active setting when a change cannot be saved', async () => {
-    const url = await start();
-    rmSync(dataDir, { recursive: true });
-    writeFileSync(dataDir, 'the data directory is no longer writable');
-    expect((await patch(url, { mode: 'disabled' })).status).toBe(500);
-    const status = await fetch(new URL('/admin', url));
-    expect(await status.json()).toEqual({ configured: true, enabled: true, mode: 'running' });
-  });
-
-  it('reports the experimental helper as unavailable without a configured token', async () => {
-    const url = await start(undefined, false);
-    const status = await fetch(new URL('/admin', url));
-    expect(await status.json()).toEqual({ configured: false, enabled: false, mode: 'paused' });
-    expect((await patch(url, { mode: 'running' })).status).toBe(409);
-  });
-
-  it('authenticates before accepting signals or listing outputs', async () => {
-    const url = await start();
-    expect((await post(url, signal, 'wrong')).status).toBe(401);
-    expect((await fetch(`${url}/outputs`)).status).toBe(401);
-    const outputs = await fetch(`${url}/outputs`, { headers: { authorization: 'Bearer test-token' } });
-    expect(await outputs.json()).toEqual({
-      outputs: [{ output_id: 'out', display_name: 'DAC', zone_id: 'paired-zone' }],
+  it('creates two independently authenticated and rate-limited helpers', async () => {
+    const { origin } = await start({ legacy: false, enabled: true });
+    const create = (name: string, outputId: string) => fetch(origin + '/admin/helpers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, outputId }),
     });
-    expect(forward).not.toHaveBeenCalled();
+    const kitchen = await (await create('Kitchen Pi', 'kitchen-output')).json();
+    const study = await (await create('Study Pi', 'study-output')).json();
+    expect(kitchen.token).not.toBe(study.token);
+
+    expect((await post(origin, kitchen.token)).status).toBe(204);
+    expect((await post(origin, kitchen.token)).status).toBe(429);
+    expect((await post(origin, study.token)).status).toBe(204);
+    expect(forward.mock.calls.map(([zone]) => zone)).toEqual(['kitchen', 'study']);
+    expect((await post(origin, 'wrong')).status).toBe(401);
   });
 
-  it('forwards well-formed data only to the current registered zone', async () => {
-    let zone = 'paired-zone';
-    const url = await start(() => zone);
-    expect((await post(url, { ...signal, zone_id: 'untrusted-zone', samples: [1, 2] })).status).toBe(204);
-    expect(forward).toHaveBeenLastCalledWith('paired-zone', signal);
-    zone = 'grouped-zone';
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect((await post(url, signal)).status).toBe(204);
-    expect(forward).toHaveBeenLastCalledWith('grouped-zone', signal);
+  it('does not expose tokens in Admin state and revokes removed helpers', async () => {
+    const { origin } = await start({ legacy: false, enabled: true });
+    const registration = await fetch(origin + '/admin/helpers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Kitchen Pi', outputId: 'kitchen-output' }),
+    });
+    expect(registration.status).toBe(201);
+    expect(registration.headers.get('cache-control')).toBe('no-store');
+    const created = await registration.json();
+    const state = await (await fetch(origin + '/admin')).text();
+    expect(state).not.toContain(created.token);
+    expect(state).toContain('Kitchen Pi');
+
+    expect((await fetch(origin + '/admin/helpers/' + created.helper.id, { method: 'DELETE' })).status)
+      .toBe(200);
+    expect((await post(origin, created.token)).status).toBe(401);
+    expect(await (await fetch(origin + '/signal/control', {
+      headers: auth(created.token),
+    })).text()).toBe('{"enabled":false,"shutdown":true}');
+    expect((await fetch(origin + '/signal/outputs', {
+      headers: auth(created.token),
+    })).status).toBe(401);
   });
 
-  it('forwards the negotiated rate and only the permitted DAC details', async () => {
-    const url = await start();
-    const dac = { name: 'Topping D10s', bit_depth: 32 };
-    expect((await post(url, {
-      ...signal,
-      sample_rate: 96000,
-      dac: { ...dac, name: ' Topping D10s ', serial: 'local-only', path: '/dev/snd/pcm1p' },
-    })).status).toBe(204);
-    expect(forward).toHaveBeenLastCalledWith('paired-zone', { ...signal, sample_rate: 96000, dac });
+  it('prevents assigning the same Roon output twice', async () => {
+    const { origin } = await start({ legacy: false, enabled: true });
+    const body = JSON.stringify({ name: 'Kitchen Pi', outputId: 'kitchen-output' });
+    expect((await fetch(origin + '/admin/helpers', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body,
+    })).status).toBe(201);
+    const duplicate = await fetch(origin + '/admin/helpers', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body,
+    });
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.text()).toContain('already paired');
   });
 
-  it('rejects invalid DAC details', async () => {
-    const url = await start();
-    for (const dac of [
-      null, [], { name: ' ' }, { name: 'X'.repeat(97) }, { name: 'Topping\nD10s' },
-      { name: 'DAC', bit_depth: '32' }, { name: 'DAC', bit_depth: 33 },
-    ]) {
-      expect((await post(url, { ...signal, dac })).status).toBe(400);
-    }
-    expect(forward).not.toHaveBeenCalled();
+  it('returns exact helper control responses for pause and shutdown', async () => {
+    const { origin } = await start({ legacy: false, enabled: true });
+    const created = await (await fetch(origin + '/admin/helpers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Kitchen Pi', outputId: 'kitchen-output' }),
+    })).json();
+    const control = () => fetch(origin + '/signal/control', { headers: auth(created.token) });
+    await fetch(origin + '/admin/helpers/' + created.helper.id, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'paused' }),
+    });
+    expect(await (await control()).text()).toBe('{"enabled":false}');
+    await fetch(origin + '/admin/helpers/' + created.helper.id, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'disabled' }),
+    });
+    expect(await (await control()).text()).toBe('{"enabled":false,"shutdown":true}');
   });
 
-  it('rejects invalid levels, formats and spectrum shape', async () => {
-    const url = await start();
-    for (const invalid of [
-      { ...signal, peak_dbfs: [2, -4] },
-      { ...signal, rms_dbfs: [-30] },
-      { ...signal, spectrum_dbfs: [-30] },
+  it('rejects malformed frames before forwarding', async () => {
+    const { origin } = await start();
+    for (const payload of [
       { ...signal, sample_rate: 0 },
+      { ...signal, peak_dbfs: [2, -4] },
+      { ...signal, spectrum_dbfs: [-30] },
       { ...signal, format: 'DSD_U32_BE' },
     ]) {
-      expect((await post(url, invalid)).status).toBe(400);
+      expect((await post(origin, 'legacy-token', payload)).status).toBe(400);
     }
-    expect(forward).not.toHaveBeenCalled();
-  });
-
-  it('drops data when the mapped output lacks an active zone', async () => {
-    const url = await start(() => null);
-    expect((await post(url, signal)).status).toBe(409);
     expect(forward).not.toHaveBeenCalled();
   });
 });

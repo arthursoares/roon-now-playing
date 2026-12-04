@@ -141,11 +141,12 @@ export class RoonClient extends EventEmitter {
     return this.mapZoneToNowPlaying(zone);
   }
 
-  getAudioSignalOutputs(): Array<{ output_id: string; display_name: string; zone_id: string }> {
+  getAudioSignalOutputs(): Array<{ output_id: string; display_name: string; zone_id: string; zone_name: string }> {
     return Array.from(this.zones.values()).flatMap((zone) => (zone.outputs ?? []).map((output) => ({
       output_id: output.output_id,
       display_name: output.display_name,
       zone_id: zone.zone_id,
+      zone_name: zone.display_name,
     })));
   }
 

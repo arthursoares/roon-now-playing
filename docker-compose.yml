@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   roon-now-playing:
     image: ghcr.io/arthursoares/roon-now-playing:latest
@@ -19,10 +17,12 @@ services:
       - LOG_LEVEL=info
       # Set to 'false' to disable Roon and run in external-sources-only mode
       # - ROON_ENABLED=false
+      # Optional experimental audio meter helpers
+      # - AUDIO_SIGNAL_ENABLED=true
       # Optional: API keys for AI-powered facts layouts
       # - ANTHROPIC_API_KEY=sk-ant-...
       # - OPENAI_API_KEY=sk-...
-    # Use host network for Roon discovery (alternative to port mapping)
+    # For Linux host networking, remove ports and use the host's PORT directly
     # network_mode: host
 
 volumes:
