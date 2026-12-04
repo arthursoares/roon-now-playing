@@ -15,8 +15,25 @@ export interface AudioSignalHelper {
   name: string;
   mode: AudioSignalMode;
   outputId: string | null;
+  runtime?: AudioSignalRuntime;
 }
-interface StoredHelper extends AudioSignalHelper { tokenHash: string }
+export interface AudioSignalRuntime {
+  hostname?: string;
+  address?: string;
+  lastSeenAt: number;
+  dac?: {
+    name: string;
+    sampleRate: number;
+    bitDepth?: number;
+  };
+}
+interface StoredHelper {
+  id: string;
+  name: string;
+  mode: AudioSignalMode;
+  outputId: string | null;
+  tokenHash: string;
+}
 interface StoredRegistry {
   version: 2;
   legacy?: { mode: AudioSignalMode; outputId?: string };
@@ -44,8 +61,14 @@ function isName(value: unknown): value is string {
 function digestToken(token: string): Buffer {
   return createHash('sha256').update(token).digest();
 }
-function publicHelper(helper: StoredHelper): AudioSignalHelper {
-  return { id: helper.id, name: helper.name, mode: helper.mode, outputId: helper.outputId };
+function publicHelper(helper: StoredHelper, runtime?: AudioSignalRuntime): AudioSignalHelper {
+  return {
+    id: helper.id,
+    name: helper.name,
+    mode: helper.mode,
+    outputId: helper.outputId,
+    ...(runtime ? { runtime } : {}),
+  };
 }
 function legacyMode(settings: { mode?: unknown; enabled?: unknown }): AudioSignalMode | null {
   if (isMode(settings.mode)) return settings.mode;
@@ -65,6 +88,7 @@ export class AudioSignalRegistry {
   private revokedTokenHashes: string[] = [];
   private readonly recentlyLive = new Map<string, number>();
   private readonly nextFrameAt = new Map<string, number>();
+  private readonly runtimes = new Map<string, AudioSignalRuntime>();
 
   constructor(private readonly dataDir: string, options: RegistryOptions = {}) {
     this.filePath = join(dataDir, 'audio-signal-settings.json');
@@ -87,12 +111,13 @@ export class AudioSignalRegistry {
       name: 'Existing helper',
       mode: this.currentLegacyMode,
       outputId,
+      ...(this.runtimes.get('legacy') ? { runtime: this.runtimes.get('legacy') } : {}),
     } : null;
   }
   get(id: string): AudioSignalHelper | null {
     if (id === 'legacy') return this.legacy;
     const helper = this.helpers.find((candidate) => candidate.id === id);
-    return helper ? publicHelper(helper) : null;
+    return helper ? publicHelper(helper, this.runtimes.get(id)) : null;
   }
   authenticate(authorization: string | undefined): AudioSignalHelper | null {
     const authentication = this.authenticateRequest(authorization);
@@ -109,7 +134,7 @@ export class AudioSignalRegistry {
     for (const helper of this.helpers) {
       const expected = Buffer.from(helper.tokenHash, 'hex');
       if (expected.length === supplied.length && timingSafeEqual(supplied, expected)) {
-        return { helper: publicHelper(helper), revoked: false };
+        return { helper: publicHelper(helper, this.runtimes.get(helper.id)), revoked: false };
       }
     }
     for (const tokenHash of this.revokedTokenHashes) {
@@ -130,7 +155,10 @@ export class AudioSignalRegistry {
       enabled: legacy?.mode === 'running',
       mode: legacy?.mode ?? 'paused',
       outputId: legacy?.outputId ?? null,
-      helpers: [...(legacy ? [legacy] : []), ...this.helpers.map(publicHelper)],
+      helpers: [
+        ...(legacy ? [legacy] : []),
+        ...this.helpers.map((helper) => publicHelper(helper, this.runtimes.get(helper.id))),
+      ],
       outputs,
     };
   }
@@ -227,6 +255,19 @@ export class AudioSignalRegistry {
     }
     this.recentlyLive.delete(id);
     this.nextFrameAt.delete(id);
+    this.runtimes.delete(id);
+  }
+
+  observe(id: string, observation: AudioSignalRuntime): void {
+    if (!this.get(id) || !Number.isFinite(observation.lastSeenAt)) return;
+    const current = this.runtimes.get(id);
+    this.runtimes.set(id, {
+      ...(current ?? {}),
+      ...(observation.hostname ? { hostname: observation.hostname } : {}),
+      ...(observation.address ? { address: observation.address } : {}),
+      lastSeenAt: observation.lastSeenAt,
+      ...(observation.dac ? { dac: { ...observation.dac } } : {}),
+    });
   }
 
   acceptFrame(helperId: string, now: number): boolean {
@@ -244,7 +285,7 @@ export class AudioSignalRegistry {
   ): boolean {
     this.recentlyLive.set(helperId, now);
     const helperByOutput = new Map<string, string>();
-    for (const helper of [this.legacy, ...this.helpers.map(publicHelper)]) {
+    for (const helper of [this.legacy, ...this.helpers.map((candidate) => publicHelper(candidate))]) {
       if (helper?.outputId && helper.mode === 'running') {
         helperByOutput.set(helper.outputId, helper.id);
       }
@@ -275,7 +316,7 @@ export class AudioSignalRegistry {
         mode: this.currentLegacyMode,
         outputId: this.legacySavedOutputId ?? this.legacyFallbackOutputId,
       } : this.legacy;
-    const duplicate = [storedLegacy, ...this.helpers.map(publicHelper)]
+    const duplicate = [storedLegacy, ...this.helpers.map((helper) => publicHelper(helper))]
       .find((helper) => helper && helper.id !== exceptId && helper.outputId === outputId);
     if (duplicate) throw new AudioSignalRegistryError(409, 'Roon output is already paired with another helper');
   }
@@ -331,7 +372,13 @@ export class AudioSignalRegistry {
       }
       ids.add(helper.id);
       if (helper.outputId) outputs.add(helper.outputId);
-      return { ...helper, name: helper.name.trim() };
+      return {
+        id: helper.id,
+        name: helper.name.trim(),
+        mode: helper.mode,
+        outputId: helper.outputId,
+        tokenHash: helper.tokenHash,
+      };
     });
     const legacyOutput = this.legacySavedOutputId ?? this.legacyFallbackOutputId;
     if (legacyOutput && outputs.has(legacyOutput)) {

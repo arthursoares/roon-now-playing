@@ -12,6 +12,12 @@ interface Helper {
   name: string;
   mode: HelperMode;
   outputId: string | null;
+  runtime?: {
+    hostname?: string;
+    address?: string;
+    lastSeenAt: number;
+    dac?: { name: string; sampleRate: number; bitDepth?: number };
+  };
 }
 
 describe('Admin audio signal helpers', () => {
@@ -21,6 +27,7 @@ describe('Admin audio signal helpers', () => {
   let outputs: Array<{ output_id: string; display_name: string; zone_id: string; zone_name: string }>;
   const fetchMock = vi.fn();
   const clipboardWrite = vi.fn();
+  let audioSignalPoll: (() => void) | null;
 
   function state() {
     const legacy = helpers.find((helper) => helper.id === 'legacy');
@@ -59,8 +66,28 @@ describe('Admin audio signal helpers', () => {
   }
 
   beforeEach(() => {
+    audioSignalPoll = null;
+    const nativeSetInterval = globalThis.setInterval;
+    vi.spyOn(globalThis, 'setInterval').mockImplementation((handler, timeout, ...args) => {
+      if (timeout === 5000) {
+        audioSignalPoll = handler as () => void;
+        return 987 as unknown as ReturnType<typeof setInterval>;
+      }
+      return nativeSetInterval(handler, timeout, ...args);
+    });
     helpers = [
-      { id: 'legacy', name: 'Existing helper', mode: 'running', outputId: 'output-hifi' },
+      {
+        id: 'legacy',
+        name: 'Existing helper',
+        mode: 'running',
+        outputId: 'output-hifi',
+        runtime: {
+          hostname: 'dietpi',
+          address: '192.168.0.104',
+          lastSeenAt: Date.now() - 1500,
+          dac: { name: 'Topping D10s', sampleRate: 192000, bitDepth: 32 },
+        },
+      },
       { id: 'bedroom', name: 'Bedroom Pi', mode: 'paused', outputId: 'output-bedroom' },
     ];
     outputs = [
@@ -131,6 +158,7 @@ describe('Admin audio signal helpers', () => {
     app.unmount();
     host.remove();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('shows each helper paired to its Roon area and output', async () => {
@@ -145,6 +173,31 @@ describe('Admin audio signal helpers', () => {
     expect(button('Remove', helperRow('Bedroom Pi'))).toBeDefined();
     expect([...helperRow('Existing helper').querySelectorAll('button')]
       .some((item) => item.textContent?.trim() === 'Remove')).toBe(false);
+    expect(helperRow('Existing helper').textContent).toContain('dietpi');
+    expect(helperRow('Existing helper').textContent).toContain('192.168.0.104');
+    expect(helperRow('Existing helper').textContent).toContain('Topping D10s · 192 kHz · 32-bit');
+    expect(helperRow('Existing helper').textContent).toContain('Just now');
+    expect(helperRow('Bedroom Pi').textContent).toContain('Waiting for helper');
+    expect(helperRow('Bedroom Pi').textContent).toContain('Not seen yet');
+    expect(helperRow('Bedroom Pi').textContent).toContain('Waiting for audio');
+  });
+
+  it('refreshes runtime details while Sources is open', async () => {
+    await showSources();
+    expect(audioSignalPoll).toBeTypeOf('function');
+    helpers = helpers.map((helper) => helper.id === 'bedroom' ? {
+      ...helper,
+      runtime: {
+        address: '192.168.0.205',
+        lastSeenAt: Date.now(),
+        dac: { name: 'Office DAC', sampleRate: 44100 },
+      },
+    } : helper);
+
+    audioSignalPoll!();
+    await vi.waitFor(() => expect(helperRow('Bedroom Pi').textContent).toContain('192.168.0.205'));
+    expect(helperRow('Bedroom Pi').textContent).toContain('Hostname unavailable');
+    expect(helperRow('Bedroom Pi').textContent).toContain('Office DAC · 44.1 kHz');
   });
 
   it('controls helpers independently and changes only the selected helper area', async () => {

@@ -203,6 +203,11 @@ impl CurlTransport {
     fn configure(&mut self, post: bool) -> Result<(), String> {
         self.append_header(self._authorization.as_ptr())?;
         self.append_header(c"Content-Type: application/json".as_ptr())?;
+        if let Some(hostname) = local_hostname() {
+            let header = CString::new(format!("X-Audio-Signal-Host: {hostname}"))
+                .map_err(|_| "hostname contains an invalid byte")?;
+            self.append_header(header.as_ptr())?;
+        }
 
         // SAFETY: the easy handle is live. Pointer options refer to fields or
         // static strings that outlive the handle; scalar option types match the
@@ -317,6 +322,30 @@ impl CurlTransport {
             Ok((status.clamp(0, u16::MAX as c_long) as u16, response))
         }
     }
+}
+
+fn sanitize_hostname(value: &str) -> Option<String> {
+    let hostname = value.trim();
+    if hostname.is_empty()
+        || hostname.len() > 128
+        || !hostname.bytes().enumerate().all(|(index, byte)| {
+            byte.is_ascii_alphanumeric()
+                || ((byte == b'.' || byte == b'_' || byte == b'-')
+                    && index > 0
+                    && index + 1 < hostname.len())
+        })
+    {
+        return None;
+    }
+    Some(hostname.into())
+}
+
+fn local_hostname() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
+    #[cfg(not(target_os = "linux"))]
+    let hostname = std::env::var("HOSTNAME").ok();
+    hostname.and_then(|hostname| sanitize_hostname(&hostname))
 }
 
 impl Drop for CurlTransport {
@@ -990,6 +1019,12 @@ mod tests {
         assert!(enabled_request
             .to_ascii_lowercase()
             .contains("authorization: bearer control-secret\r\n"));
+        if let Some(hostname) = local_hostname() {
+            assert!(enabled_request.to_ascii_lowercase().contains(&format!(
+                "x-audio-signal-host: {}\r\n",
+                hostname.to_ascii_lowercase()
+            )));
+        }
         wait_for_enabled(&publisher, true);
 
         requests.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -1043,12 +1078,29 @@ mod tests {
         assert!(request
             .to_ascii_lowercase()
             .contains("content-type: application/json\r\n"));
+        if let Some(hostname) = local_hostname() {
+            assert!(request.to_ascii_lowercase().contains(&format!(
+                "x-audio-signal-host: {}\r\n",
+                hostname.to_ascii_lowercase()
+            )));
+        }
         assert_eq!(
             request_body(&request),
             r#"{"sample_rate":48000,"format":"S32_LE","dac":{"name":"Tøpping \"D10s\\USB\"","bit_depth":32},"peak_dbfs":[-3,-6],"rms_dbfs":[-15,-18]}"#
         );
         drop(publisher);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn sanitizes_the_reported_hostname() {
+        assert_eq!(
+            sanitize_hostname(" dietpi.local\n"),
+            Some("dietpi.local".into())
+        );
+        assert_eq!(sanitize_hostname("living room"), None);
+        assert_eq!(sanitize_hostname(""), None);
+        assert_eq!(sanitize_hostname(&"a".repeat(129)), None);
     }
 
     #[test]

@@ -80,6 +80,12 @@ For compact meters, opt in with `signal=stereo` or `signal=spectrum`.
 
 Stereo mode shows RMS and peak in dBFS. Spectrum mode needs `--spectrum`, which the bundled service enables. Both modes show the DAC's current output format, including the USB sample width when available. A 24-bit track can travel over a 32-bit USB stream. The compact panel disappears after a pause, zone change, or loss of the readings.
 
+## Identify a helper
+
+Each helper card in **Admin → Sources → Audio meter helpers** shows its latest contact, reported machine name, IP address as seen by the server, and last measured DAC format. The address can be the proxy's address when you route helper traffic through a proxy. Older helpers still provide the server-observed address and DAC readings. Updated helpers also report their machine name.
+
+The DAC name, rate, and bit depth come from the last valid measurement, so they can stay visible while the helper is idle. Now Playing keeps these details in memory and refreshes them as each helper checks in.
+
 ## Control a helper from Now Playing
 
 Use the controls on that helper’s card in **Admin → Sources → Audio meter helpers**.

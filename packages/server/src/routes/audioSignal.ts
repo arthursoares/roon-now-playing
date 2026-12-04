@@ -1,4 +1,5 @@
 import { json, Router, type Response } from 'express';
+import { isIP } from 'node:net';
 import {
   AUDIO_SIGNAL_MIN_DBFS,
   AUDIO_SIGNAL_SPECTRUM_BANDS,
@@ -25,6 +26,22 @@ function sendRegistryError(error: unknown, res: Response): void {
   } else {
     res.status(500).json({ error: 'Could not save audio signal settings' });
   }
+}
+
+function helperHostname(value: string | undefined): string | undefined {
+  const hostname = value?.trim();
+  if (
+    !hostname
+    || hostname.length > 128
+    || !/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(hostname)
+  ) return undefined;
+  return hostname;
+}
+
+function remoteAddress(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const address = value.startsWith('::ffff:') ? value.slice(7) : value;
+  return isIP(address) ? address : undefined;
 }
 
 export function createAudioSignalAdminRouter(
@@ -180,6 +197,16 @@ export function createAudioSignalRouter({
   });
   router.get('/control', (req, res) => {
     const helper = authenticated.get(req)!.helper;
+    registry.observe(helper.id, {
+      ...(helperHostname(req.get('x-audio-signal-host'))
+        ? { hostname: helperHostname(req.get('x-audio-signal-host')) }
+        : {}),
+      ...(remoteAddress(req.socket.remoteAddress)
+        ? { address: remoteAddress(req.socket.remoteAddress) }
+        : {}),
+      lastSeenAt: Date.now(),
+      ...(helper.runtime?.dac ? { dac: helper.runtime.dac } : {}),
+    });
     res.set('Cache-Control', 'no-store').json(helper.mode === 'disabled'
       ? { enabled: false, shutdown: true }
       : { enabled: helper.mode === 'running' });
@@ -200,6 +227,22 @@ export function createAudioSignalRouter({
       res.sendStatus(400);
       return;
     }
+    registry.observe(helper.id, {
+      ...(helperHostname(req.get('x-audio-signal-host'))
+        ? { hostname: helperHostname(req.get('x-audio-signal-host')) }
+        : {}),
+      ...(remoteAddress(req.socket.remoteAddress)
+        ? { address: remoteAddress(req.socket.remoteAddress) }
+        : {}),
+      lastSeenAt: Date.now(),
+      ...(signal.dac ? {
+        dac: {
+          name: signal.dac.name,
+          sampleRate: signal.sample_rate,
+          ...(signal.dac.bit_depth !== undefined ? { bitDepth: signal.dac.bit_depth } : {}),
+        },
+      } : helper.runtime?.dac ? { dac: helper.runtime.dac } : {}),
+    });
     const now = performance.now();
     if (!registry.acceptFrame(helper.id, now)) {
       res.sendStatus(429);

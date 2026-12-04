@@ -57,9 +57,18 @@ describe('experimental audio signal ingress', () => {
   });
 
   const auth = (token: string) => ({ authorization: 'Bearer ' + token });
-  const post = (origin: string, token: string, payload: unknown = signal) => fetch(origin + '/signal', {
+  const post = (
+    origin: string,
+    token: string,
+    payload: unknown = signal,
+    hostname?: string,
+  ) => fetch(origin + '/signal', {
     method: 'POST',
-    headers: { ...auth(token), 'content-type': 'application/json' },
+    headers: {
+      ...auth(token),
+      'content-type': 'application/json',
+      ...(hostname ? { 'x-audio-signal-host': hostname } : {}),
+    },
     body: JSON.stringify(payload),
   });
 
@@ -96,6 +105,49 @@ describe('experimental audio signal ingress', () => {
     expect((await post(origin, study.token)).status).toBe(204);
     expect(forward.mock.calls.map(([zone]) => zone)).toEqual(['kitchen', 'study']);
     expect((await post(origin, 'wrong')).status).toBe(401);
+  });
+
+  it('reports authenticated helper presence and last valid DAC details', async () => {
+    const { origin } = await start({ legacy: false, enabled: true });
+    const registration = await fetch(origin + '/admin/helpers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Kitchen Pi', outputId: 'kitchen-output' }),
+    });
+    const created = await registration.json();
+
+    await fetch(origin + '/signal/control', {
+      headers: {
+        ...auth(created.token),
+        'x-audio-signal-host': ' kitchen-pi.local ',
+        'x-forwarded-for': '203.0.113.8',
+      },
+    });
+    let helper = (await (await fetch(origin + '/admin')).json()).helpers[0];
+    expect(helper.runtime).toMatchObject({
+      hostname: 'kitchen-pi.local',
+      address: '127.0.0.1',
+      lastSeenAt: expect.any(Number),
+    });
+    expect(JSON.stringify(helper.runtime)).not.toContain('203.0.113.8');
+
+    expect((await post(origin, created.token, {
+      ...signal,
+      sample_rate: 192_000,
+      dac: { name: 'Topping D10s', bit_depth: 32 },
+    }, 'kitchen-pi.local')).status).toBe(204);
+    helper = (await (await fetch(origin + '/admin')).json()).helpers[0];
+    expect(helper.runtime.dac).toEqual({
+      name: 'Topping D10s',
+      sampleRate: 192_000,
+      bitDepth: 32,
+    });
+
+    expect((await post(origin, created.token, { ...signal, sample_rate: 0 }, 'spoofed')).status)
+      .toBe(400);
+    helper = (await (await fetch(origin + '/admin')).json()).helpers[0];
+    expect(helper.runtime.hostname).toBe('kitchen-pi.local');
+    expect(helper.runtime.dac.sampleRate).toBe(192_000);
   });
 
   it('does not expose tokens in Admin state and revokes removed helpers', async () => {

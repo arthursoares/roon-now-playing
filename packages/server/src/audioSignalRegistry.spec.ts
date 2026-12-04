@@ -134,4 +134,29 @@ describe('AudioSignalRegistry', () => {
     expect(value.shouldForward(study.id, 'grouped', grouped, 1_020)).toBe(false);
     expect(value.shouldForward(study.id, 'grouped', grouped, 4_500)).toBe(true);
   });
+
+  it('keeps runtime presence in memory and removes it with the helper', () => {
+    const value = registry({ enabled: true });
+    const created = value.create(
+      { name: 'Kitchen Pi', outputId: 'kitchen-output' },
+      outputs,
+    ).helper;
+    value.observe(created.id, {
+      hostname: 'kitchen-pi',
+      address: '192.168.4.20',
+      lastSeenAt: 1_700_000_000_000,
+      dac: { name: 'Topping D10s', sampleRate: 96_000, bitDepth: 32 },
+    });
+    expect(value.adminState(outputs).helpers[0].runtime).toEqual({
+      hostname: 'kitchen-pi',
+      address: '192.168.4.20',
+      lastSeenAt: 1_700_000_000_000,
+      dac: { name: 'Topping D10s', sampleRate: 96_000, bitDepth: 32 },
+    });
+
+    const reloaded = registry({ enabled: true });
+    expect(reloaded.adminState(outputs).helpers[0]).not.toHaveProperty('runtime');
+    value.remove(created.id);
+    expect(value.adminState(outputs).helpers).toEqual([]);
+  });
 });

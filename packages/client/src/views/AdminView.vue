@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { useWebSocket } from '../composables/useWebSocket';
 import CodexAccountPanel from '../components/CodexAccountPanel.vue';
 import FactSources from '../components/FactSources.vue';
@@ -121,6 +121,18 @@ interface AudioSignalHelper {
   name: string;
   mode: 'running' | 'paused' | 'disabled';
   outputId: string | null;
+  runtime?: AudioSignalRuntime;
+}
+
+interface AudioSignalRuntime {
+  hostname?: string;
+  address?: string;
+  lastSeenAt: number;
+  dac?: {
+    name: string;
+    sampleRate: number;
+    bitDepth?: number;
+  };
 }
 
 interface AudioSignalOutput {
@@ -141,6 +153,7 @@ const registeringAudioSignalHelper = ref(false);
 const audioSignalMutationBusy = computed(() =>
   registeringAudioSignalHelper.value || Object.values(audioSignalSaving.value).some(Boolean)
 );
+let audioSignalRuntimeRefresh: ReturnType<typeof setInterval> | null = null;
 
 // Display settings state
 const displaySettings = ref<DisplaySettings>({ ...DEFAULT_DISPLAY_SETTINGS });
@@ -598,6 +611,48 @@ async function refreshAudioSignalControl(): Promise<void> {
   audioSignalSaving.value = { ...audioSignalSaving.value, refresh: false };
 }
 
+async function refreshAudioSignalRuntime(): Promise<void> {
+  if (activeSection.value !== 'sources' || audioSignalMutationBusy.value || !audioSignalControl.value?.configured) {
+    return;
+  }
+  try {
+    const response = await fetch('/api/admin/audio-signal');
+    if (!response.ok || audioSignalMutationBusy.value || activeSection.value !== 'sources') return;
+    const incoming = await response.json() as AudioSignalControl;
+    if (audioSignalMutationBusy.value || activeSection.value !== 'sources') return;
+
+    const runtimeByHelper = new Map(incoming.helpers.map((helper) => [helper.id, helper.runtime]));
+    audioSignalControl.value = {
+      ...audioSignalControl.value,
+      outputs: incoming.outputs,
+      helpers: audioSignalControl.value.helpers.map((helper) => ({
+        ...helper,
+        runtime: runtimeByHelper.get(helper.id),
+      })),
+    };
+  } catch (error) {
+    console.debug('Failed to refresh audio helper status:', error);
+  }
+}
+
+function audioSignalMachine(helper: AudioSignalHelper): string {
+  if (!helper.runtime) return 'Waiting for helper';
+  return helper.runtime.hostname || 'Hostname unavailable';
+}
+
+function formatAudioSignalRate(sampleRate: number): string {
+  const kilohertz = sampleRate / 1000;
+  return `${Number.isInteger(kilohertz) ? kilohertz : kilohertz.toFixed(1)} kHz`;
+}
+
+function audioSignalDac(helper: AudioSignalHelper): string | null {
+  const dac = helper.runtime?.dac;
+  if (!dac) return null;
+  return [dac.name, formatAudioSignalRate(dac.sampleRate), dac.bitDepth ? `${dac.bitDepth}-bit` : null]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function audioSignalOutputLabel(output: AudioSignalOutput): string {
   if (output.zone_name && output.zone_name !== output.display_name) {
     return output.zone_name + ' · ' + output.display_name;
@@ -792,6 +847,11 @@ onMounted(() => {
   loadSourcesData();
   loadAudioSignalControl();
   loadDisplaySettings();
+  audioSignalRuntimeRefresh = setInterval(() => { void refreshAudioSignalRuntime(); }, 5000);
+});
+
+onUnmounted(() => {
+  if (audioSignalRuntimeRefresh) clearInterval(audioSignalRuntimeRefresh);
 });
 </script>
 
@@ -1606,6 +1666,24 @@ onMounted(() => {
                   </template>
                 </div>
               </div>
+              <dl class="audio-helper-runtime">
+                <div>
+                  <dt>Machine</dt>
+                  <dd>{{ audioSignalMachine(helper) }}</dd>
+                </div>
+                <div v-if="helper.runtime?.address">
+                  <dt>IP address</dt>
+                  <dd>{{ helper.runtime.address }}</dd>
+                </div>
+                <div>
+                  <dt>Last contact</dt>
+                  <dd>{{ helper.runtime ? formatLastSeen(helper.runtime.lastSeenAt) : 'Not seen yet' }}</dd>
+                </div>
+                <div>
+                  <dt>Last measured DAC</dt>
+                  <dd>{{ audioSignalDac(helper) ?? 'Waiting for audio' }}</dd>
+                </div>
+              </dl>
               <p class="toggle-desc">
                 {{ helper.mode === 'disabled'
                   ? 'Allow this helper here, then start its service on the playback device.'
@@ -3135,6 +3213,31 @@ onMounted(() => {
   margin-top: 14px;
 }
 
+.audio-helper-runtime {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 10px;
+}
+
+.audio-helper-runtime div {
+  min-width: 0;
+}
+
+.audio-helper-runtime dt {
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.audio-helper-runtime dd {
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
 .audio-signal-empty {
   padding: 16px 0;
   color: var(--text-muted);
@@ -3184,6 +3287,10 @@ onMounted(() => {
   .audio-helper-controls,
   .audio-helper-registration-fields {
     grid-template-columns: 1fr;
+  }
+
+  .audio-helper-runtime {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .audio-signal-actions {
