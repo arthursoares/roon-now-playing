@@ -65,7 +65,7 @@ jobs:
           SOURCE_REVISION: ${{ github.sha }}
         run: |
           app_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -n 1)
-          SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$SOURCE_REVISION")
+          SOURCE_DATE_EPOCH=$(git -c safe.directory="$GITHUB_WORKSPACE" show -s --format=%ct "$SOURCE_REVISION")
           export SOURCE_DATE_EPOCH
           tools/audio-signal/package-linux-arm64.sh \
             tools/audio-signal/target/release/roon-audio-signal \

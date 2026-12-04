@@ -4,7 +4,7 @@ Add stereo VU meters or a 24-band spectrum to a Now Playing display. The helper 
 
 ## What you need
 
-- A Linux playback device with USB monitoring (`usbmon`) and a USB DAC receiving stereo `S32_LE` PCM. Live pilot testing covered a DietPi Raspberry Pi with a Topping D10s at 44.1 kHz. Native DSD is outside the pilot.
+- A Linux playback device with USB monitoring (`usbmon`) and a USB DAC receiving stereo `S32_LE` PCM. Live pilot testing covered a DietPi Raspberry Pi with a Topping D10s at 44.1 and 192 kHz. Native DSD is outside the pilot.
 - A Now Playing server and helper built from the same revision. The helper uses the system `libcurl.so.4` runtime. The bundle targets AArch64 Linux with glibc.
 - A server address the playback device can reach. Enter the HTTP or HTTPS origin in `AUDIO_SIGNAL_SERVER`, or pass it as `--server` when running the helper directly. If you use Docker with a mapped port, use the Docker host's reachable address and published port.
 
