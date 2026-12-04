@@ -24,36 +24,22 @@ const { palette, vibrantGradient } = useColorExtraction(artworkUrlRef);
 const usesDynamicBackground = computed(() =>
   isDynamicBackground(props.background)
 );
+const rootComponent = computed(() => usesDynamicBackground.value ? DynamicBackground : 'div');
+const backgroundBindings = computed(() => usesDynamicBackground.value
+  ? {
+      type: props.background,
+      artworkUrl: props.artworkUrl,
+      palette: palette.value,
+      vibrantGradient: vibrantGradient.value,
+    }
+  : {}
+);
 </script>
 
 <template>
-  <!-- Dynamic background types use DynamicBackground component -->
-  <DynamicBackground
-    v-if="usesDynamicBackground"
-    :type="background"
-    :artwork-url="artworkUrl"
-    :palette="palette"
-    :vibrant-gradient="vibrantGradient"
-    class="minimal-layout"
-  >
-    <div class="overlay">
-      <div v-if="track" class="track-info">
-        <h1 class="title">{{ track.title }}</h1>
-        <p class="artist">{{ track.artist }}</p>
-      </div>
-      <div v-else class="no-playback">
-        <p>No playback</p>
-      </div>
-
-      <div class="progress-line">
-        <div class="progress-fill" :style="{ transform: getProgressTransform(progress) }"></div>
-      </div>
-    </div>
-  </DynamicBackground>
-
-  <!-- Original layout uses artwork as background with gradient overlay -->
-  <div v-else class="minimal-layout">
-    <div class="artwork-background">
+  <component :is="rootComponent" v-bind="backgroundBindings" class="minimal-layout">
+    <!-- The classic background (including legacy aliases) uses full artwork under the overlay. -->
+    <div v-if="!usesDynamicBackground" class="artwork-background">
       <img
         v-if="artworkUrl"
         :src="artworkUrl"
@@ -80,7 +66,7 @@ const usesDynamicBackground = computed(() =>
         <div class="progress-fill" :style="{ transform: getProgressTransform(progress) }"></div>
       </div>
     </div>
-  </div>
+  </component>
 </template>
 
 <style scoped>

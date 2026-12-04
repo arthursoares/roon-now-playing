@@ -291,6 +291,53 @@ test.describe('Basic Layout Rendering', () => {
   });
 });
 
+test.describe('Background semantics', () => {
+  test('Basic applies solid colors and falls back from an unsupported URL override', async ({ page }) => {
+    const root = page.locator('.basic-layout');
+    await page.goto(fixtureUrl('basic', 'white'));
+    await expectFixture(page, 'basic');
+    await expect(root).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(root.locator('.title')).toHaveCSS('color', 'rgb(0, 0, 0)');
+
+    await page.goto(fixtureUrl('basic', 'blur-heavy'));
+    await expectFixture(page, 'basic');
+    await expect(root).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await expect(root.locator('.title')).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(root.locator('.artwork-bg')).toHaveCount(0);
+  });
+
+  test('Minimal keeps its artwork default and replaces artwork with an effect when supported', async ({ page }) => {
+    const root = page.locator('.minimal-layout');
+    await page.goto(fixtureUrl('minimal', 'white'));
+    await expectFixture(page, 'minimal');
+    await expect(root.locator('img.artwork')).toHaveCSS('object-fit', 'cover');
+    await expect(root.locator('.gradient-layer')).toHaveCount(0);
+
+    await page.goto(fixtureUrl('minimal', 'gradient-radial-corner'));
+    await expectFixture(page, 'minimal');
+    await expect(root.locator('img.artwork')).toHaveCount(0);
+    await expect(root.locator('.gradient-layer')).toHaveCSS('background-image', /^radial-gradient/);
+    await expect(root.locator('.title')).toHaveText('15 Step');
+  });
+
+  for (const layout of ['facts-overlay', 'facts-carousel'] as const) {
+    test(`${layout} retains its artwork treatment with a white override`, async ({ page }) => {
+      await page.goto(fixtureUrl(layout, 'white'));
+      await expectFixture(page, layout);
+      const root = page.locator(`.${layout}-layout`);
+      await expect(root).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+      const artwork = root.locator('.artwork-background img').last();
+      await expect(artwork).toHaveCSS('filter', layout === 'facts-overlay' ? 'none' : /^blur\(/);
+    });
+  }
+
+  test('Album Gallery retains a neutral backdrop with a white override', async ({ page }) => {
+    await page.goto(fixtureUrl('album-gallery', 'white'));
+    await expectFixture(page, 'album-gallery');
+    await expect(page.locator('.album-gallery-layout')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  });
+});
+
 test.describe('Responsive Layout Behavior', () => {
   test('should switch to column layout on narrow viewports', async ({ page, viewport }) => {
     if (!viewport || viewport.width >= 900) {

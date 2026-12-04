@@ -37,6 +37,7 @@ const usesDynamicBackground = computed(() =>
     :artwork-url="artworkUrl"
     :palette="palette"
     :vibrant-gradient="vibrantGradient"
+    :style="backgroundStyle"
   >
     <div class="detailed-layout">
       <div class="artwork-container">

@@ -31,7 +31,7 @@ const props = withDefaults(defineProps<{
   galleryOnly: false,
 });
 
-const backgroundRef = computed(() => props.background);
+const backgroundRef = computed(() => props.galleryOnly ? 'black' : props.background);
 const artworkUrlRef = computed(() => props.galleryOnly ? null : props.artworkUrl);
 const { colors, vibrantGradient, palette } = useColorExtraction(artworkUrlRef);
 const { style: backgroundStyle } = useBackgroundStyle(backgroundRef, colors, vibrantGradient);
