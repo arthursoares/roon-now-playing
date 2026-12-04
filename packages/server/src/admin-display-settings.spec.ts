@@ -77,34 +77,34 @@ describe('admin display settings route', () => {
     expect(broadcastDisplaySettings).not.toHaveBeenCalled();
   });
 
-  it('accepts a lone false interaction lock setting', async () => {
+  it.each(['lockInteractions', 'showRatingMetadata'])('accepts a lone false %s setting', async (setting) => {
     const pushSettingsToClient = vi.fn().mockReturnValue(true);
     const baseUrl = await start(vi.fn(), pushSettingsToClient);
 
     const response = await fetch(`${baseUrl}/clients/client-1/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lockInteractions: false }),
+      body: JSON.stringify({ [setting]: false }),
     });
 
     expect(response.status).toBe(200);
     expect(pushSettingsToClient).toHaveBeenCalledWith('client-1', expect.objectContaining({
-      lockInteractions: false,
+      [setting]: false,
     }));
   });
 
-  it('rejects a non-boolean interaction lock setting', async () => {
+  it.each(['lockInteractions', 'showRatingMetadata'])('rejects a non-boolean %s setting', async (setting) => {
     const pushSettingsToClient = vi.fn();
     const baseUrl = await start(vi.fn(), pushSettingsToClient);
 
     const response = await fetch(`${baseUrl}/clients/client-1/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lockInteractions: 'false' }),
+      body: JSON.stringify({ [setting]: 'false' }),
     });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'lockInteractions must be a boolean' });
+    expect(await response.json()).toEqual({ error: `${setting} must be a boolean` });
     expect(pushSettingsToClient).not.toHaveBeenCalled();
   });
 

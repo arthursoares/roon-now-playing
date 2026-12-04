@@ -105,6 +105,9 @@ importers:
       openai:
         specifier: ^6.17.0
         version: 6.17.0(ws@8.19.0)
+      roon-internal-api:
+        specifier: file:vendor/roon-internal-api-0.1.1-c3bdc4c.tgz
+        version: file:packages/server/vendor/roon-internal-api-0.1.1-c3bdc4c.tgz
       ws:
         specifier: ^8.19.0
         version: 8.19.0
@@ -2124,6 +2127,11 @@ packages:
     resolution: {integrity: sha512-oQL6lgK3e2QZeQ7gcgIkS2YZPg5slw37hYufJ3edKlfQSGGm8ICoxswK15ntSzF/a8+h7ekRy7k7oWc3BQ7y8A==}
     engines: {node: '>=18.0.0', npm: '>=8.0.0'}
     hasBin: true
+
+  roon-internal-api@file:packages/server/vendor/roon-internal-api-0.1.1-c3bdc4c.tgz:
+    resolution: {integrity: sha512-GCezpjgcwVxYSkN03gebca7afTANhPe2kUWluSlc+zoHCbC4ykP6Nrot8x8DYxfKxJrAiPsdduCVHzYJvHaEYw==, tarball: file:packages/server/vendor/roon-internal-api-0.1.1-c3bdc4c.tgz}
+    version: 0.1.1
+    engines: {node: '>=18.0.0'}
 
   router@2.2.0:
     resolution: {integrity: sha512-nLTrUKm2UyiL7rlhapu/Zl45FwNgkZGaCpZbIHajDYgwlJCOzLSk+cIPAnsEqV955GjILJnKbdQC1nVPz+gAYQ==}
@@ -4642,6 +4650,14 @@ snapshots:
       '@rollup/rollup-win32-x64-gnu': 4.57.1
       '@rollup/rollup-win32-x64-msvc': 4.57.1
       fsevents: 2.3.3
+
+  roon-internal-api@file:packages/server/vendor/roon-internal-api-0.1.1-c3bdc4c.tgz:
+    dependencies:
+      '@types/ws': 8.18.1
+      ws: 8.19.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   router@2.2.0:
     dependencies:

@@ -51,6 +51,7 @@ interface ClientState {
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
   lockInteractions: boolean;
+  showRatingMetadata: boolean;
   queueGeneration: number;
   queuePending: boolean;
   queueUnsubscribe: (() => void) | null;
@@ -152,6 +153,7 @@ export class WebSocketManager {
         isAdmin,
         audioSignal: false,
         lockInteractions: false,
+        showRatingMetadata: true,
         queueGeneration: 0,
         queuePending: false,
         queueUnsubscribe: null,
@@ -457,6 +459,7 @@ export class WebSocketManager {
           artworkScaleOverride: storedSettings.artworkScaleOverride,
           enabledLayouts: storedSettings.enabledLayouts,
           lockInteractions: storedSettings.lockInteractions,
+          showRatingMetadata: storedSettings.showRatingMetadata,
         } as ServerRemoteSettingsMessage);
 
         // Update local state to match
@@ -469,6 +472,7 @@ export class WebSocketManager {
         clientState.artworkScaleOverride = storedSettings.artworkScaleOverride;
         clientState.enabledLayouts = storedSettings.enabledLayouts;
         clientState.lockInteractions = storedSettings.lockInteractions;
+        clientState.showRatingMetadata = storedSettings.showRatingMetadata;
       }
 
       // Persist the resulting authoritative state (after any replay above).
@@ -482,6 +486,7 @@ export class WebSocketManager {
         artworkScaleOverride: clientState.artworkScaleOverride ?? null,
         enabledLayouts: clientState.enabledLayouts ?? null,
         lockInteractions: clientState.lockInteractions,
+        showRatingMetadata: clientState.showRatingMetadata,
       });
     }
 
@@ -666,6 +671,7 @@ export class WebSocketManager {
       artworkScaleOverride: clientState.artworkScaleOverride,
       enabledLayouts: clientState.enabledLayouts,
       lockInteractions: clientState.lockInteractions,
+      showRatingMetadata: clientState.showRatingMetadata,
     };
   }
 
@@ -719,7 +725,7 @@ export class WebSocketManager {
 
   pushSettingsToClient(
     clientId: string,
-    settings: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; enabledLayouts?: LayoutType[] | null; lockInteractions?: boolean }
+    settings: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; enabledLayouts?: LayoutType[] | null; lockInteractions?: boolean; showRatingMetadata?: boolean }
   ): boolean {
     const clientState = this.clientsById.get(clientId);
     if (!clientState) {
@@ -747,6 +753,7 @@ export class WebSocketManager {
       artworkScaleOverride: settings.artworkScaleOverride,
       enabledLayouts: settings.enabledLayouts,
       lockInteractions: settings.lockInteractions,
+      showRatingMetadata: settings.showRatingMetadata,
     };
 
     // Push to ALL connections from this device
@@ -777,6 +784,9 @@ export class WebSocketManager {
       if (settings.lockInteractions !== undefined) {
         conn.lockInteractions = settings.lockInteractions;
       }
+      if (settings.showRatingMetadata !== undefined) {
+        conn.showRatingMetadata = settings.showRatingMetadata;
+      }
     }
 
     if (!anySent) return false;
@@ -793,6 +803,7 @@ export class WebSocketManager {
         artworkScaleOverride: clientState.artworkScaleOverride ?? null,
         enabledLayouts: clientState.enabledLayouts ?? null,
         lockInteractions: clientState.lockInteractions,
+        showRatingMetadata: clientState.showRatingMetadata,
       });
     }
 

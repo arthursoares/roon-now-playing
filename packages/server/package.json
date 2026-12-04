@@ -19,6 +19,7 @@
     "node-roon-api-status": "github:RoonLabs/node-roon-api-status",
     "node-roon-api-transport": "github:RoonLabs/node-roon-api-transport",
     "openai": "^6.17.0",
+    "roon-internal-api": "file:vendor/roon-internal-api-0.1.1-c3bdc4c.tgz",
     "ws": "^8.19.0"
   },
   "devDependencies": {

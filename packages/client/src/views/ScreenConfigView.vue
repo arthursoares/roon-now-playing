@@ -71,7 +71,7 @@ async function saveName(): Promise<void> {
 }
 
 async function pushSetting(
-  setting: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; enabledLayouts?: LayoutType[] | null; lockInteractions?: boolean }
+  setting: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; enabledLayouts?: LayoutType[] | null; lockInteractions?: boolean; showRatingMetadata?: boolean }
 ): Promise<void> {
   if (!screen.value) return;
   saving.value = true;
@@ -116,6 +116,11 @@ function toggleArtworkScaleOverride(event: Event): void {
 function toggleLockInteractions(event: Event): void {
   const checked = (event.target as HTMLInputElement).checked;
   pushSetting({ lockInteractions: checked });
+}
+
+function toggleRatingMetadata(event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked;
+  pushSetting({ showRatingMetadata: checked });
 }
 
 let artworkScaleTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -322,6 +327,20 @@ watch(error, (val) => {
                 @change="toggleLockInteractions"
               />
               Disable tap controls
+            </label>
+          </div>
+        </section>
+
+        <section class="config-section">
+          <label class="config-label">Ratings and favorites</label>
+          <div class="override-toggle">
+            <label class="checkbox-label">
+              <input
+                type="checkbox"
+                :checked="screen.showRatingMetadata !== false"
+                @change="toggleRatingMetadata"
+              />
+              Ratings and favorites
             </label>
           </div>
         </section>

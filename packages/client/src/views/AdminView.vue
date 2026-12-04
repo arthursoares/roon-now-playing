@@ -292,7 +292,7 @@ async function saveName(clientId: string): Promise<void> {
 
 async function pushSetting(
   clientId: string,
-  setting: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; lockInteractions?: boolean }
+  setting: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; lockInteractions?: boolean; showRatingMetadata?: boolean }
 ): Promise<void> {
   pushing.value[clientId] = true;
   try {
@@ -360,6 +360,11 @@ function toggleClientArtworkScale(clientId: string, client: ClientMetadata): voi
 function toggleClientLockInteractions(clientId: string, event: Event): void {
   const checked = (event.target as HTMLInputElement).checked;
   pushSetting(clientId, { lockInteractions: checked });
+}
+
+function toggleClientRatingMetadata(clientId: string, event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked;
+  pushSetting(clientId, { showRatingMetadata: checked });
 }
 
 // Facts configuration functions
@@ -1190,6 +1195,17 @@ onUnmounted(() => {
                     @change="(e) => toggleClientLockInteractions(client.clientId, e)"
                   />
                   Disable tap controls
+                </label>
+              </div>
+
+              <div class="override-row">
+                <label class="override-label">
+                  <input
+                    type="checkbox"
+                    :checked="client.showRatingMetadata !== false"
+                    @change="(e) => toggleClientRatingMetadata(client.clientId, e)"
+                  />
+                  Ratings and favorites
                 </label>
               </div>
             </div>

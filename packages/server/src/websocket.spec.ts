@@ -39,30 +39,41 @@ describe('WebSocketManager settings replay', () => {
     }));
     first.socket.send(JSON.stringify(metadata('screen:one')));
     await vi.waitFor(() => expect(manager.getClientById('screen:one')).toBeDefined());
+    expect(manager.getAllClientsMetadata()[0]?.showRatingMetadata).toBe(true);
 
     const sibling = await connect(`ws://127.0.0.1:${port}/ws`, sockets);
     sibling.socket.send(JSON.stringify(metadata('screen:two')));
     await vi.waitFor(() => expect(manager.getClientById('screen:two')).toBeDefined());
+    const admin = await connect(`ws://127.0.0.1:${port}/ws?admin=true`, sockets);
 
     expect(manager.pushSettingsToClient('screen:one', {
       artworkScaleOverride: 68,
       enabledLayouts: ['ambient', 'cover'],
       lockInteractions: true,
+      showRatingMetadata: false,
     })).toBe(true);
+    expect(manager.getAllClientsMetadata()[0]?.showRatingMetadata).toBe(false);
     await vi.waitFor(() => {
       expect(first.messages).toContainEqual(expect.objectContaining({
         type: 'remote_settings',
         lockInteractions: true,
+        showRatingMetadata: false,
       }));
       expect(sibling.messages).toContainEqual(expect.objectContaining({
         type: 'remote_settings',
         lockInteractions: true,
+        showRatingMetadata: false,
+      }));
+      expect(admin.messages).toContainEqual(expect.objectContaining({
+        type: 'client_updated',
+        client: expect.objectContaining({ showRatingMetadata: false }),
       }));
     });
     first.socket.close();
     await new Promise<void>((resolve) => first.socket.once('close', () => resolve()));
     sibling.socket.close();
     await new Promise<void>((resolve) => sibling.socket.once('close', () => resolve()));
+    manager.setClientSettingsStore(new ClientSettingsStore(TEST_FILE));
 
     const second = await connect(`ws://127.0.0.1:${port}/ws`, sockets);
     second.socket.send(JSON.stringify(metadata('screen:two')));
@@ -73,6 +84,7 @@ describe('WebSocketManager settings replay', () => {
         artworkScaleOverride: 68,
         enabledLayouts: ['ambient', 'cover'],
         lockInteractions: true,
+        showRatingMetadata: false,
       }));
     });
 
@@ -82,6 +94,11 @@ describe('WebSocketManager settings replay', () => {
       type: 'display_settings_update',
       settings: updatedSettings,
     }));
+
+    expect(manager.removeClient('screen:two')).toBe(true);
+    const reset = await connect(`ws://127.0.0.1:${port}/ws`, sockets);
+    reset.socket.send(JSON.stringify(metadata('screen:after-reset')));
+    await vi.waitFor(() => expect(manager.getAllClientsMetadata()[0]?.showRatingMetadata).toBe(true));
   });
 
   it('replays authoritative null overrides on first registration', async () => {
@@ -113,6 +130,7 @@ describe('WebSocketManager settings replay', () => {
         artworkScaleOverride: null,
         enabledLayouts: null,
         lockInteractions: false,
+        showRatingMetadata: true,
       }));
     });
   });

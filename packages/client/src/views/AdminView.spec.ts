@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, ref, type App } from 'vue';
 import AdminView from './AdminView.vue';
 
+const mockClients = vi.hoisted(() => ({ value: [] as Array<Record<string, unknown>> }));
 vi.mock('../composables/useWebSocket', () => ({
-  useWebSocket: () => ({ state: ref({ connected: true, roonEnabled: false, zones: [], clients: [] }) }),
+  useWebSocket: () => ({ state: ref({ connected: true, roonEnabled: false, zones: [], clients: mockClients.value }) }),
 }));
 
 describe('Admin source authentication', () => {
@@ -39,6 +40,16 @@ describe('Admin source authentication', () => {
 
   beforeEach(async () => {
     protectionEnabled = true;
+    mockClients.value = [{
+      clientId: 'display-1',
+      friendlyName: 'Living room',
+      isAdmin: false,
+      connectedAt: Date.now(),
+      userAgent: 'Chrome',
+      layout: 'cover',
+      font: 'classic',
+      background: 'black',
+    }];
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (url: string) => ({
       ok: true,
@@ -73,6 +84,28 @@ describe('Admin source authentication', () => {
       headers: expect.objectContaining({ 'X-API-Key': 'current-secret' }),
       body: JSON.stringify({ requireApiKey: false }),
     })));
+  });
+
+  it('defaults ratings and favorites on, and pushes an explicit off setting', async () => {
+    container.querySelector<HTMLButtonElement>('.nav-item')!.click();
+    await nextTick();
+    const checkbox = container.querySelector<HTMLInputElement>('.override-row:last-child input[type="checkbox"]');
+    expect(checkbox?.checked).toBe(true);
+    checkbox!.click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/admin/clients/display-1/push',
+      expect.objectContaining({ body: JSON.stringify({ showRatingMetadata: false }) }),
+    ));
+  });
+
+  it('honors an explicit false ratings and favorites setting', async () => {
+    mockClients.value = [{ ...mockClients.value[0], showRatingMetadata: false }];
+    app.unmount();
+    app = createApp(AdminView);
+    app.mount(container);
+    await nextTick();
+    const checkboxes = [...container.querySelectorAll<HTMLInputElement>('.override-row input[type="checkbox"]')];
+    expect(checkboxes[checkboxes.length - 1]?.checked).toBe(false);
   });
 
   it('keeps protection enabled and displays rejected requests', async () => {

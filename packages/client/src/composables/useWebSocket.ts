@@ -40,6 +40,7 @@ export interface RemoteSettingsHandler {
     artworkScaleOverride?: number | null;
     enabledLayouts?: LayoutType[] | null;
     lockInteractions?: boolean;
+    showRatingMetadata?: boolean;
     zoneId?: string;
     zoneName?: string;
   }) => void;
@@ -64,6 +65,7 @@ export interface UseWebSocketOptions {
     artworkScaleOverride?: number | null;
     enabledLayouts?: LayoutType[] | null;
     lockInteractions?: boolean;
+    showRatingMetadata?: boolean;
     zoneId?: string;
     zoneName?: string;
   }) => void;
@@ -287,6 +289,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
               artworkScaleOverride: message.artworkScaleOverride,
               enabledLayouts: message.enabledLayouts,
               lockInteractions: message.lockInteractions,
+              showRatingMetadata: message.showRatingMetadata,
               zoneId: message.zoneId,
               zoneName: message.zoneName,
             });

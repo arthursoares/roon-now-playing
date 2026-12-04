@@ -11,6 +11,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/server/package.json ./packages/server/
 COPY packages/client/package.json ./packages/client/
+COPY packages/server/vendor/*.tgz ./packages/server/vendor/
 
 # Install dependencies
 RUN pnpm install --frozen-lockfile
@@ -36,6 +37,7 @@ WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/server/package.json ./packages/server/
+COPY packages/server/vendor/*.tgz ./packages/server/vendor/
 
 # Install production dependencies only
 RUN pnpm install --prod --frozen-lockfile

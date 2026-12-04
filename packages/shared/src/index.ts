@@ -27,6 +27,18 @@ export interface NowPlaying {
   previous_track?: PreviousTrack;
 }
 
+export interface LibraryDetails {
+  albumFavorite: boolean | null;
+  albumRating: number | null;
+  ratingSource: 'profile' | 'album' | null;
+  trackHeart: 'favorite' | 'none' | 'banned' | null;
+}
+
+export interface LibraryDetailsResponse {
+  track: Track;
+  details: LibraryDetails;
+}
+
 // Dedicated signal views can be selected explicitly or added to a screen's tap cycle.
 export const DEFAULT_CYCLE_LAYOUTS = [
   'detailed',
@@ -403,6 +415,7 @@ export interface ClientMetadata {
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
   lockInteractions?: boolean; // true = disable tap-to-cycle and double-tap-to-change-zone
+  showRatingMetadata?: boolean; // Defaults to true for older clients/configurations
 }
 
 export interface PersistedClientSettings {
@@ -415,6 +428,7 @@ export interface PersistedClientSettings {
   artworkScaleOverride: number | null;
   enabledLayouts: LayoutType[] | null;
   lockInteractions: boolean;
+  showRatingMetadata?: boolean;
 }
 
 export interface ClientMetadataMessage {
@@ -461,6 +475,7 @@ export interface ServerRemoteSettingsMessage {
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
   lockInteractions?: boolean;
+  showRatingMetadata?: boolean;
 }
 
 export interface ServerClientResetMessage {

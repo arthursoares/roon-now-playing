@@ -28,10 +28,10 @@ describe('ClientSettingsStore', () => {
       lockInteractions: false,
     };
     store.set('device-1', settings);
-    expect(store.get('device-1')).toEqual(settings);
+    expect(store.get('device-1')).toEqual({ ...settings, showRatingMetadata: true });
 
     const persisted = JSON.parse(fs.readFileSync(TEST_FILE, 'utf8'));
-    expect(persisted['device-1']).toEqual(settings);
+    expect(persisted['device-1']).toEqual({ ...settings, showRatingMetadata: true });
   });
 
   it('should persist lockInteractions across a reload', () => {
@@ -92,6 +92,7 @@ describe('ClientSettingsStore', () => {
       artworkScaleOverride: null,
       enabledLayouts: null,
       lockInteractions: false,
+      showRatingMetadata: true,
     });
   });
 
