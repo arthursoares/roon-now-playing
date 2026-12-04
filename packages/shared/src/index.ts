@@ -127,11 +127,20 @@ export const BACKGROUND_CONFIG: Record<BackgroundType, { displayName: string; ca
 };
 
 // LLM Provider options
-export const LLM_PROVIDERS = ['anthropic', 'openai', 'codex', 'openrouter', 'local'] as const;
+export const LLM_PROVIDERS = ['anthropic', 'openai', 'openai_oauth', 'codex', 'openrouter', 'local'] as const;
 export type LLMProvider = (typeof LLM_PROVIDERS)[number];
 
 export const OPENAI_GPT56_MODELS = ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'] as const;
-export const OPENAI_FACTS_MODELS = [...OPENAI_GPT56_MODELS, 'gpt-5.5', 'gpt-6-astra'] as const;
+export const RECOMMENDED_OPENAI_FACTS_MODEL = 'gpt-6-luna';
+export const CODEX_FACTS_MODELS = [
+  RECOMMENDED_OPENAI_FACTS_MODEL,
+  'gpt-6.1-terra',
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
+  'gpt-6.1-sol',
+  'gpt-6-astra',
+] as const;
+export const OPENAI_FACTS_MODELS = [...CODEX_FACTS_MODELS, 'gpt-5.5'] as const;
 const DEPRECATED_OPENAI_FACTS_MODELS: readonly string[] = [
   'gpt-5-mini', 'gpt-5', 'gpt-5-nano', 'gpt-4.1', 'gpt-4o', 'gpt-4o-mini', 'gpt-5.4', 'gpt-5.4-mini',
 ];
@@ -149,13 +158,20 @@ export function isGpt56Model(model: string): boolean {
   return model === 'gpt-5.6' || (OPENAI_GPT56_MODELS as readonly string[]).includes(model);
 }
 
+export function isCurrentOpenAIFactsModel(model: string): boolean {
+  return (OPENAI_FACTS_MODELS as readonly string[]).includes(model);
+}
+
 export function isOriginalGpt5Model(model: string): boolean {
   return /^(gpt-5|gpt-5-mini|gpt-5-nano)(?:-\d{4}-\d{2}-\d{2})?$/.test(model);
 }
 
 export function getOpenAIReasoningEfforts(model: string): readonly OpenAIReasoningEffort[] {
-  if (isGpt56Model(model) || model === 'gpt-5.5') return ['none', 'low', 'medium', 'high', 'xhigh'];
-  if (model === 'gpt-6-astra') return ['low', 'medium', 'high', 'xhigh'];
+  if (isGpt56Model(model)
+    || model === 'gpt-5.5'
+    || model === 'gpt-6-luna'
+    || model === 'gpt-6.1-terra') return ['none', 'low', 'medium', 'high', 'xhigh'];
+  if (isCurrentOpenAIFactsModel(model)) return ['low', 'medium', 'high', 'xhigh'];
   if (isOriginalGpt5Model(model)) return ['minimal', 'low', 'medium', 'high'];
   return [];
 }
@@ -166,16 +182,17 @@ export function getOpenAIReasoningEffort(model: string, requested?: OpenAIReason
 }
 
 export function getRecommendedFactsOutputTokens(provider: LLMProvider, model: string): number {
-  if (provider === 'openai' && (isOriginalGpt5Model(model) || model === 'gpt-6-astra')) return 8192;
-  if (provider === 'openai' && (isGpt56Model(model) || model === 'gpt-5.5')) return 2048;
-  return DEFAULT_MAX_OUTPUT_TOKENS;
+  const effort = provider === 'openai' ? getOpenAIReasoningEffort(model) : undefined;
+  if (effort === undefined) return DEFAULT_MAX_OUTPUT_TOKENS;
+  return effort === 'none' ? 2048 : 8192;
 }
 
 // Model options per provider
 export const LLM_MODELS = {
   anthropic: ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-8'] as const,
   openai: OPENAI_FACTS_MODELS,
-  codex: OPENAI_FACTS_MODELS,
+  openai_oauth: CODEX_FACTS_MODELS,
+  codex: CODEX_FACTS_MODELS,
   openrouter: [
     'anthropic/claude-sonnet-4.5',
     'openai/gpt-4.1',
@@ -528,4 +545,6 @@ export type ServerMessage =
   | DisplaySettingsUpdateMessage;
 
 export type { CodexAccountStatus, CodexCapabilities } from './codex.js';
+export { OPENAI_OAUTH_AUTHORIZE_URL, OPENAI_OAUTH_CALLBACK_URL, validateOpenAIOAuthAuthorizationUrl } from './openaiOAuth.js';
+export type { OpenAIOAuthAttempt, OpenAIOAuthStatus } from './openaiOAuth.js';
 export { normalizeFactSourceUrl } from './factSources.js';

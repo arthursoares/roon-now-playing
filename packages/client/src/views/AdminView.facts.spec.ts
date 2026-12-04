@@ -15,7 +15,9 @@ describe('facts model defaults', () => {
     config = { provider: 'anthropic', model: 'claude-haiku-4-5', apiKey: '', factsCount: 5,
       rotationInterval: 25, prompt: 'Custom prompt', maxOutputTokens: 1024 };
     fetchMock.mockReset().mockImplementation(async (url: string) => ({ ok: true, json: async () =>
-      url === '/api/facts/config' ? config : url === '/api/sources' ? { zones: [] } : {} }));
+      url === '/api/facts/config' ? config
+        : url === '/api/openai-oauth/account' ? { state: 'signed-out', account: null }
+          : url === '/api/sources' ? { zones: [] } : {} }));
     vi.stubGlobal('fetch', fetchMock);
     host = document.createElement('div');
     document.body.append(host);
@@ -46,9 +48,25 @@ describe('facts model defaults', () => {
   it('recommends Luna, no reasoning, and a small output budget for new OpenAI selections', async () => {
     await mount();
     await select('provider', 'openai');
-    expect(value('model')).toBe('gpt-5.6-luna');
+    expect(value('model')).toBe('gpt-6-luna');
+    expect(host.querySelector('#model option[value="gpt-6-luna"]')?.textContent?.trim()).toBe('gpt-6-luna (recommended)');
     expect(value('openaiReasoningEffort')).toBe('none');
     expect(value('maxOutputTokens')).toBe('2048');
+  });
+
+  it('keeps a saved subscription model visible and offers GPT-5.5 only as a new API choice', async () => {
+    config = { ...config, provider: 'codex', model: 'gpt-5.5' };
+    await mount();
+    const savedOption = () => host.querySelector('#model option[value="gpt-5.5"]');
+    expect(value('model')).toBe('gpt-5.5');
+    expect(savedOption()?.textContent?.trim()).toBe('gpt-5.5 (saved model)');
+
+    await select('model', 'gpt-6.2-sol');
+    expect(value('model')).toBe('gpt-6.2-sol');
+    expect(savedOption()).toBeNull();
+
+    await select('provider', 'openai');
+    expect(savedOption()?.textContent?.trim()).toBe('gpt-5.5');
   });
 
   it('preserves a saved Astra model/cap and recommends compatible reasoning', async () => {
@@ -71,7 +89,7 @@ describe('facts model defaults', () => {
     const input = host.querySelector<HTMLInputElement>('#maxOutputTokens')!;
     input.value = '12345';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    await select('model', 'gpt-5.6-luna');
+    await select('model', 'gpt-6-luna');
     expect(value('openaiReasoningEffort')).toBe('none');
     expect(value('maxOutputTokens')).toBe('12345');
   });
@@ -99,8 +117,67 @@ describe('facts model defaults', () => {
     app.unmount();
     await mount();
     await select('provider', 'openai');
-    expect(value('model')).toBe('gpt-5.6-luna');
+    expect(value('model')).toBe('gpt-6-luna');
     expect(value('openaiReasoningEffort')).toBe('none');
+  });
+
+  it('omits a hidden API key across repeated saves until the input is edited', async () => {
+    config = { ...config, provider: 'openai_oauth', model: 'gpt-6-luna', apiKey: '' };
+    await mount();
+    await select('provider', 'openai');
+
+    const saves = () => fetchMock.mock.calls
+      .filter(([url, init]) => url === '/api/facts/config' && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init.body));
+    for (const count of [1, 2]) {
+      button('Save Configuration').click();
+      await vi.waitFor(() => expect(saves()).toHaveLength(count));
+      expect(saves()[count - 1]).not.toHaveProperty('apiKey');
+      await nextTick();
+    }
+
+    const input = host.querySelector<HTMLInputElement>('#apiKey')!;
+    input.value = 'replacement-key';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    button('Save Configuration').click();
+    await vi.waitFor(() => expect(saves()).toHaveLength(3));
+    expect(saves()[2]).toMatchObject({ provider: 'openai', apiKey: 'replacement-key' });
+  });
+
+  it('offers subscription OAuth independently of Codex and hides API-only controls without discarding them', async () => {
+    config = {
+      ...config,
+      provider: 'openai',
+      model: 'gpt-6-astra',
+      apiKey: 'saved-api-key',
+      openaiReasoningEffort: 'high',
+      maxOutputTokens: 12345,
+    };
+    await mount();
+
+    const subscriptionOption = host.querySelector<HTMLOptionElement>('#provider option[value="openai_oauth"]');
+    expect(subscriptionOption?.textContent?.trim()).toBe('OpenAI (ChatGPT subscription)');
+    expect(host.querySelector('#provider option[value="codex"]')).toBeNull();
+
+    await select('provider', 'openai_oauth');
+
+    expect(host.querySelector('#openai-oauth-account-title')?.textContent).toBe('OpenAI subscription');
+    expect(host.querySelector('#apiKey')).toBeNull();
+    expect(host.querySelector('#openaiReasoningEffort')).toBeNull();
+    expect(host.querySelector('#maxOutputTokens')).toBeNull();
+    expect(host.textContent).toContain('Uses the connected ChatGPT subscription for text facts.');
+    expect(host.textContent).toContain('Save Configuration');
+
+    button('Save Configuration').click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/facts/config', expect.objectContaining({ method: 'POST' })));
+    const request = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(JSON.parse(request[1].body)).toMatchObject({
+      provider: 'openai_oauth',
+      apiKey: 'saved-api-key',
+      openaiReasoningEffort: 'high',
+      maxOutputTokens: 12345,
+    });
   });
 
 });

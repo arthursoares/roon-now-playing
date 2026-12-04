@@ -63,7 +63,7 @@ CMD ["node", "packages/server/dist/index.js"]
 # binary for linux/amd64 or linux/arm64; optional dependencies are required.
 FROM production AS codex
 COPY packages/server/scripts/verifyCodexResearch.mjs ./packages/server/scripts/verifyCodexResearch.mjs
-RUN npm install --global @openai/codex@0.153.4 \
+RUN npm install --global @openai/codex@0.173.0 \
     && codex --version \
     && node packages/server/scripts/verifyCodexResearch.mjs \
     && npm cache clean --force

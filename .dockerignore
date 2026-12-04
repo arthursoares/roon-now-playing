@@ -4,6 +4,7 @@
 config/
 packages/server/config/
 **/codex-account/
+**/openai-oauth/
 packages/server/cache/
 
 # Build dependencies and outputs inside the target architecture's image.

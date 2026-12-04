@@ -58,10 +58,10 @@ const provider = createServer(async (req, res) => {
     requestContract = { effort: body.reasoning?.effort, format: body.text?.format?.type };
     assert.equal('max_output_tokens' in body, false);
     const item = responses === 1 ? {
-      type: 'custom_tool_call', id: 'ctc_fixture', call_id: 'call_fixture', namespace: 'functions', name: 'exec',
+      type: 'custom_tool_call', call_id: 'call_fixture', namespace: 'functions', name: 'exec',
       input: [
         "const names = ALL_TOOLS.map(tool => tool.name).sort();",
-        "if (JSON.stringify(names) !== JSON.stringify(['skills__list','skills__read','web__run'])) throw new Error('Unexpected tool inventory');",
+        "if (JSON.stringify(names) !== JSON.stringify(['web__run'])) throw new Error('Unexpected tool inventory');",
         "text(await tools.web__run({search_query:[{q:'offline fixture album history'}],response_length:'short'}));",
         `const opened = await Promise.all([tools.web__run({open:[{ref_id:${JSON.stringify(source)}}],response_length:'short'}),tools.web__run({open:[{ref_id:${JSON.stringify(secondSource)}}],response_length:'short'})]); opened.forEach(value => text(value));`,
       ].join('\n'),
@@ -72,7 +72,7 @@ const provider = createServer(async (req, res) => {
     const id = `resp_${responses}`;
     const events = [
       { type: 'response.created', response: { id, status: 'in_progress', output: [] } },
-      { type: 'response.output_item.added', output_index: 0, item },
+      ...(responses === 1 ? [] : [{ type: 'response.output_item.added', output_index: 0, item }]),
       { type: 'response.output_item.done', output_index: 0, item },
       { type: 'response.completed', response: {
         id, status: 'completed', output: [item],
@@ -117,7 +117,7 @@ const service = new CodexAuthService({
           if (message.method === 'account/read') {
             reply(message.id, { account: { type: 'chatgpt', email: 'offline-fixture@example.com', planType: 'plus' } });
           } else if (message.method === 'model/list') {
-            reply(message.id, { data: [{ model: 'gpt-5.6-luna', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }], nextCursor: null });
+            reply(message.id, { data: [{ model: 'gpt-6-luna', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }], nextCursor: null });
           } else {
             actual.stdin.write(`${line}\n`);
           }
@@ -138,7 +138,7 @@ try {
   const accountKey = await service.getResearchAccountKey();
   const result = await service.research({
     artist: 'Fixture Artist', album: 'Fixture Album', title: 'Fixture Track', accountKey,
-    model: 'gpt-5.6-luna', prompt: 'Recording history', factsCount: 4, focus: 'album',
+    model: 'gpt-6-luna', prompt: 'Recording history', factsCount: 4, focus: 'album',
   });
   assert.ifError(fixtureFailure);
   assert.equal(responses, 2);

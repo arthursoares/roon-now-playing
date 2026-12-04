@@ -22,6 +22,8 @@ import { CodexFactsService } from './codexFacts.js';
 import { createAudioSignalAdminRouter, createAudioSignalRouter } from './routes/audioSignal.js';
 import { AudioSignalRegistry } from './audioSignalRegistry.js';
 import { startAudioSignalMdns, type AudioSignalMdnsAdvertisement } from './audioSignalMdns.js';
+import { OpenAIOAuthService } from './openaiOAuth.js';
+import { createOpenAIOAuthRouter } from './routes/openaiOAuth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,6 +57,7 @@ async function main(): Promise<void> {
     })
     : null;
   const codexFacts = codexAuth ? new CodexFactsService({ client: codexAuth }) : undefined;
+  const openaiOAuth = new OpenAIOAuthService();
 
   // Initialize Roon client
   const roonClient = getRoonClient();
@@ -128,7 +131,8 @@ async function main(): Promise<void> {
   app.use(express.json({ limit: '5mb' }));
   app.use('/api', createArtworkRouter(roonClient));
   app.use('/api/admin', createAdminRouter(wsManager));
-  app.use('/api', createFactsRouter({ codexFacts }));
+  app.use('/api', createFactsRouter({ codexFacts, openaiOAuth }));
+  app.use('/api/openai-oauth', createOpenAIOAuthRouter(openaiOAuth));
   app.use('/api/sources', createSourcesRouter(externalSourceManager, sourcesConfigStore));
   app.use('/api/codex', createCodexAccountRouter({ service: codexAuth, generationEnabled: !!codexFacts }));
 

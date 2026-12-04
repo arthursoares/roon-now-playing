@@ -2,6 +2,7 @@
 import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { useWebSocket } from '../composables/useWebSocket';
 import CodexAccountPanel from '../components/CodexAccountPanel.vue';
+import OpenAIOAuthAccountPanel from '../components/OpenAIOAuthAccountPanel.vue';
 import FactSources from '../components/FactSources.vue';
 import {
   LAYOUTS,
@@ -17,6 +18,7 @@ import {
   DEFAULT_OPENAI_REASONING_EFFORT,
   MAX_OUTPUT_TOKENS,
   MIN_OUTPUT_TOKENS,
+  RECOMMENDED_OPENAI_FACTS_MODEL,
   getOpenAIReasoningEffort,
   getOpenAIReasoningEfforts,
   getRecommendedFactsOutputTokens,
@@ -56,6 +58,7 @@ const factsConfig = ref<FactsConfig>({
 const factsConfigLoading = ref(true);
 const factsConfigSaving = ref(false);
 const showApiKey = ref(false);
+const apiKeyDraftKnown = ref(true);
 const showAdvanced = ref(false);
 const factsConfigError = ref<string | null>(null);
 const factsConfigSuccess = ref(false);
@@ -376,9 +379,17 @@ function applyModelSelection(provider: FactsConfig['provider'], model: string): 
   const usedRecommendedEffort = previousEffort === getOpenAIReasoningEffort(factsConfig.value.model);
   factsConfig.value.provider = provider;
   factsConfig.value.model = model;
-  if (wasRecommended && provider !== 'codex') factsConfig.value.maxOutputTokens = getRecommendedFactsOutputTokens(provider, model);
-  factsConfig.value.openaiReasoningEffort = provider === 'openai'
-    ? getOpenAIReasoningEffort(model, usedRecommendedEffort ? undefined : factsConfig.value.openaiReasoningEffort) : undefined;
+  if (wasRecommended && provider !== 'codex' && provider !== 'openai_oauth') {
+    factsConfig.value.maxOutputTokens = getRecommendedFactsOutputTokens(provider, model);
+  }
+  if (provider === 'openai') {
+    factsConfig.value.openaiReasoningEffort = getOpenAIReasoningEffort(
+      model,
+      usedRecommendedEffort ? undefined : factsConfig.value.openaiReasoningEffort,
+    );
+  } else if (provider !== 'openai_oauth') {
+    factsConfig.value.openaiReasoningEffort = undefined;
+  }
 }
 
 function onFactsModelChange(event: Event): void {
@@ -416,6 +427,7 @@ async function loadFactsConfig(): Promise<void> {
         maxOutputTokens: config.maxOutputTokens ?? getRecommendedFactsOutputTokens(config.provider ?? factsConfig.value.provider, config.model ?? factsConfig.value.model),
       };
       savedFactsProvider.value = factsConfig.value.provider;
+      apiKeyDraftKnown.value = factsConfig.value.provider !== 'openai_oauth';
     }
   } catch (error) {
     console.error('Failed to load facts config:', error);
@@ -430,11 +442,11 @@ async function saveFactsConfig(): Promise<void> {
   factsConfigSuccess.value = false;
 
   try {
-    const submittedConfig = { ...factsConfig.value };
+    const { apiKey, ...submittedConfig } = factsConfig.value;
     const response = await fetch('/api/facts/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(submittedConfig),
+      body: JSON.stringify(apiKeyDraftKnown.value ? { ...submittedConfig, apiKey } : submittedConfig),
     });
 
     if (response.ok) {
@@ -477,6 +489,7 @@ function getProviderDisplayName(provider: string): string {
   switch (provider) {
     case 'anthropic': return 'Anthropic (Claude)';
     case 'openai': return 'OpenAI (GPT)';
+    case 'openai_oauth': return 'OpenAI (ChatGPT subscription)';
     case 'codex': return 'ChatGPT (Codex)';
     case 'openrouter': return 'OpenRouter';
     case 'local': return 'Local LLM (Ollama/LM Studio)';
@@ -1255,16 +1268,16 @@ onUnmounted(() => {
                   <!-- Anthropic/OpenAI: Standard dropdown -->
                   <template v-else>
                     <select id="model" :value="factsConfig.model" @change="onFactsModelChange">
-                      <option v-if="hasUnlistedModel" :value="factsConfig.model">{{ factsConfig.model }} (saved custom model)</option>
+                      <option v-if="hasUnlistedModel" :value="factsConfig.model">{{ factsConfig.model }} (saved model)</option>
                       <option v-for="m in availableModels" :key="m" :value="m">
-                        {{ m === 'gpt-5.6-luna' ? 'gpt-5.6-luna (recommended)' : m }}
+                        {{ m }}{{ m === RECOMMENDED_OPENAI_FACTS_MODEL ? ' (recommended)' : '' }}
                       </option>
                     </select>
                   </template>
                 </div>
               </div>
 
-              <div v-if="factsConfig.provider !== 'codex'" class="form-field full-width">
+              <div v-if="factsConfig.provider !== 'codex' && factsConfig.provider !== 'openai_oauth'" class="form-field full-width">
                 <label for="apiKey">
                   API Key
                   <span class="label-hint">
@@ -1278,6 +1291,7 @@ onUnmounted(() => {
                     id="apiKey"
                     :type="showApiKey ? 'text' : 'password'"
                     v-model="factsConfig.apiKey"
+                    @input="apiKeyDraftKnown = true"
                     placeholder="sk-..."
                     class="mono-input"
                   />
@@ -1299,6 +1313,10 @@ onUnmounted(() => {
                 No API key or output-token cap applies; account model access and usage limits still apply.
               </p>
 
+              <p v-if="factsConfig.provider === 'openai_oauth'" class="field-hint">
+                Uses the connected ChatGPT subscription for text facts.
+              </p>
+
               <!-- Local LLM Base URL -->
               <div v-if="factsConfig.provider === 'local'" class="form-field full-width">
                 <label for="localBaseUrl">
@@ -1314,6 +1332,8 @@ onUnmounted(() => {
                 />
               </div>
             </div>
+
+            <OpenAIOAuthAccountPanel v-if="factsConfig.provider === 'openai_oauth'" />
 
             <!-- Display Settings Card -->
             <div class="config-card">
@@ -1370,7 +1390,7 @@ onUnmounted(() => {
                   <p class="field-hint">Use the recommended setting for short facts. Reasoning consumes the same token budget as the answer.</p>
                 </div>
 
-                <div v-if="factsConfig.provider !== 'codex'" class="form-field">
+                <div v-if="factsConfig.provider !== 'codex' && factsConfig.provider !== 'openai_oauth'" class="form-field">
                   <label for="maxOutputTokens">Maximum output tokens</label>
                   <div class="number-input">
                     <input
@@ -1388,7 +1408,7 @@ onUnmounted(() => {
                   </p>
                 </div>
 
-                <div v-if="factsConfig.provider !== 'codex'" class="form-field">
+                <div v-if="factsConfig.provider !== 'codex' && factsConfig.provider !== 'openai_oauth'" class="form-field">
                   <button type="button" class="btn-secondary" @click="factsConfig.maxOutputTokens = recommendedOutputTokens">Use recommended ({{ recommendedOutputTokens }})</button>
                 </div>
 

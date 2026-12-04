@@ -560,13 +560,15 @@ describe('CodexAuthService', () => {
     expect(config).toContain('[skills]\ninclude_instructions = false');
     expect(config).toContain('[skills.bundled]\nenabled = false');
     for (const feature of [
-      'apps', 'plugins', 'hooks', 'shell_snapshot', 'shell_tool', 'unified_exec', 'multi_agent',
-      'multi_agent_v2', 'code_mode', 'browser_use', 'browser_use_external', 'computer_use',
+      'apps', 'plugins', 'hooks', 'shell_snapshot', 'shell_tool', 'unified_exec',
+      'multi_agent_v2', 'browser_use', 'browser_use_external', 'computer_use',
       'image_generation', 'in_app_browser', 'view_image', 'memories', 'skill_search',
       'skill_mcp_dependency_install', 'workspace_dependencies', 'goals', 'sleep_tool',
       'tool_suggest', 'recommended_plugins', 'enable_request_compression',
     ]) expect(config).toContain(`${feature} = false`);
-    expect(config).not.toContain('code_mode_host');
+    expect(config).toContain('[features.code_mode]\nenabled = true\nexcluded_tool_namespaces = ["clock", "functions"]');
+    expect(config).not.toContain('multi_agent =');
+    expect(config).not.toContain('code_mode_host =');
     expect(config).not.toContain('model_provider');
     expect(config).not.toContain('supports_standalone_web_search');
   });

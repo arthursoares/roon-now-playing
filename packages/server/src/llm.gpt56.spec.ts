@@ -57,7 +57,7 @@ function completion(
   } as Parameters<typeof parseOpenAIFactsCompletion>[0];
 }
 
-describe('OpenAI GPT-5 facts requests', () => {
+describe('OpenAI facts requests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.openAICreate.mockResolvedValue(completion('{"facts":["Fact one","Fact two"]}'));
@@ -90,6 +90,11 @@ describe('OpenAI GPT-5 facts requests', () => {
 
   it.each([
     { model: 'gpt-5.5', reasoningEffort: 'none', maxOutputTokens: 2048 },
+    { model: 'gpt-6-luna', reasoningEffort: 'none', maxOutputTokens: 2048 },
+    { model: 'gpt-6.1-terra', reasoningEffort: 'none', maxOutputTokens: 2048 },
+    { model: 'gpt-6.2-sol', reasoningEffort: 'low', maxOutputTokens: 8192 },
+    { model: 'gpt-6.2-astra', reasoningEffort: 'low', maxOutputTokens: 8192 },
+    { model: 'gpt-6.1-sol', reasoningEffort: 'low', maxOutputTokens: 8192 },
     { model: 'gpt-6-astra', reasoningEffort: 'low', maxOutputTokens: 8192 },
   ])('builds a compatible structured payload for $model', ({
     model,
@@ -116,7 +121,7 @@ describe('OpenAI GPT-5 facts requests', () => {
     expect(request).not.toHaveProperty('logprobs');
   });
 
-  it.each(['gpt-5.5', 'gpt-6-astra'])(
+  it.each(['gpt-5.5', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra'])(
     'parses structured facts and rejects refusals for %s',
     (model) => {
       const config = { ...baseConfig, model };
@@ -131,7 +136,7 @@ describe('OpenAI GPT-5 facts requests', () => {
     },
   );
 
-  it.each(['gpt-5.5', 'gpt-6-astra'])(
+  it.each(['gpt-5.5', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra'])(
     'rejects length-limited %s completions without returning partial facts',
     (model) => {
       const config = { ...baseConfig, model };

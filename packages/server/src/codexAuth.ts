@@ -33,9 +33,7 @@ const RESEARCH_DISABLED_FEATURES = [
   'shell_snapshot',
   'shell_tool',
   'unified_exec',
-  'multi_agent',
   'multi_agent_v2',
-  'code_mode',
   'browser_use',
   'browser_use_external',
   'computer_use',
@@ -507,7 +505,13 @@ export class CodexAuthService implements CodexResearchClient {
       '',
       ...(this.generationEnabled ? [
         '[features]',
+        // Programmatic tool calling is required to expose hosted web tools to
+        // current Codex models. Shell and all non-research tools remain off.
         ...RESEARCH_DISABLED_FEATURES.map((feature) => `${feature} = false`),
+        '',
+        '[features.code_mode]',
+        'enabled = true',
+        'excluded_tool_namespaces = ["clock", "functions"]',
         '',
       ] : []),
       '[analytics]',

@@ -29,7 +29,7 @@ it('preserves the browser origin and host through every protected subscription e
     envFile: false,
     root: fileURLToPath(new URL('..', import.meta.url)),
     optimizeDeps: { noDiscovery: true, include: [] },
-    server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, proxy },
+    server: { host: '127.0.0.1', hmr: false, proxy },
   });
   await vite.listen();
   const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
@@ -37,4 +37,10 @@ it('preserves the browser origin and host through every protected subscription e
     const response = await globalThis.fetch(`${origin}${endpoint}`, { headers: { Origin: origin } });
     assert.deepEqual(await response.json(), { host: new URL(origin).host, origin });
   }
+  const login = await globalThis.fetch(`${origin}/api/openai-oauth/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  assert.deepEqual(await login.json(), { host: new URL(origin).host, origin });
 });

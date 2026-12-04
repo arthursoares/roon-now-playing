@@ -14,7 +14,7 @@ A now-playing display for Roon and other music sources. Shows real-time album ar
 - Experimental stereo VU and spectrum meters for Linux playback devices with a USB DAC. [Setup guide](docs/audio-signal-pilot.md)
 - Fourteen background options with dynamic color extraction
 - Seventeen customizable font families
-- AI-generated facts through Anthropic, OpenAI, OpenRouter, or a local model, plus optional ChatGPT (Codex) web research with sources
+- AI-generated facts through Anthropic, OpenAI, OpenRouter, or a local model, plus direct ChatGPT subscription sign-in and optional ChatGPT (Codex) web research with sources
 - **Self-service onboarding** — displays auto-generate friendly names and show QR codes linking to per-screen config
 - **Kiosk tap lock** — disable layout taps and zone double-taps per display from Admin or its screen configuration; Smart Idle wake gestures remain available
 - Admin panel for managing connected clients and AI configuration
@@ -121,7 +121,7 @@ Example: `http://localhost:3000/?zone=Office&layout=detailed&background=gradient
 | `vu` | Dedicated stereo needle meters with a compact artwork, track, progress, and DAC strip. |
 | `spectrum` | Dedicated 24-band spectrum analyzer with the same now-playing strip. |
 
-**Note:** Facts layouts require an LLM provider configured in the Admin panel. Supported providers: Anthropic, OpenAI, OpenRouter, Local LLM (Ollama/LM Studio), and ChatGPT (Codex) when the [optional runtime](docs/codex-device-login.md) is enabled.
+**Note:** Facts layouts require an LLM provider configured in the Admin panel. Supported providers: Anthropic, OpenAI (API key or ChatGPT subscription), OpenRouter, Local LLM (Ollama/LM Studio), and ChatGPT (Codex) when the [optional runtime](docs/codex-device-login.md) is enabled.
 
 **Note:** The `basic` layout is designed for older browsers like iOS 12 Safari. It avoids modern CSS features (gap, aspect-ratio, backdrop-filter) for maximum compatibility on legacy devices used as dedicated displays.
 
@@ -253,7 +253,7 @@ Optional night dimming reduces the brightness of the web page during a schedule 
 
 ### Facts Configuration
 Configure AI-powered facts generation for the facts layouts:
-- Choose Anthropic, OpenAI, OpenRouter, Local LLM, or the optional ChatGPT (Codex) provider
+- Choose Anthropic, OpenAI (API key or ChatGPT subscription), OpenRouter, Local LLM, or the optional ChatGPT (Codex) provider
 - Select model from curated list or enter custom model name
 - Set a provider API key (or use environment variables), or connect ChatGPT through the optional account setup
 - Configure local LLM base URL for Ollama/LM Studio
@@ -296,14 +296,18 @@ The facts feature supports multiple LLM providers for generating music facts:
 - Best for: High-quality, nuanced facts
 
 ### OpenAI
-- Models: GPT-5.6 Luna (recommended), GPT-5.6 Terra/Sol, GPT-5.5, and GPT-6 Astra (account access required)
+- Models include GPT-6 Luna (recommended), GPT-6.1 Terra, GPT-6.2 Sol, and GPT-6.2 Astra
 - Requires: `OPENAI_API_KEY` or API key in Admin panel
 - Best for: Fast, reliable generation
-- Uses strict structured facts output and explicit low-cost reasoning defaults. Older OpenAI picker choices migrate to Luna; custom prompts and explicit token caps are retained.
+- Uses strict structured facts output and explicit low-cost reasoning defaults. Existing model choices and explicit token caps remain available in saved settings.
 - Uses API-key authentication. See [facts configuration and migration](docs/facts-generation.md).
 
+### OpenAI (ChatGPT subscription)
+- Connect a ChatGPT account from AI Facts using browser approval and the callback URL. The direct subscription provider is available in the standard build.
+- This experimental provider uses your connected account for text facts. See [subscription setup](docs/openai-subscription.md).
+
 ### ChatGPT (Codex)
-- Sign in by approving a device code on your phone or computer, then explicitly select this provider in Admin.
+- Connect a ChatGPT account with a device code, then explicitly select this provider in Admin.
 - Researches web sources and caches attributed artist/album facts for reuse across tracks, with source links in all facts layouts.
 - Uses low reasoning with an account-accessible model (Luna by default), without a hard output-token cap or automatic API-key fallback.
 - Requires the optional Codex runtime. Account controls use the existing Admin page, with no separate token. See [setup and verification](docs/codex-device-login.md).

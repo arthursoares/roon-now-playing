@@ -6,7 +6,7 @@ The server displays a verification link and one-time code. Open the link on your
 
 ## Docker setup
 
-The regular image stays unchanged. Build the optional `codex` target, which includes the pinned official `@openai/codex@0.153.4` runtime. Its npm package selects the Linux musl binary for amd64 or arm64. This adds a substantial runtime dependency only to the optional image.
+The regular image stays unchanged. Build the optional `codex` target, which includes the pinned official `@openai/codex@0.173.0` runtime. Its npm package selects the Linux musl binary for amd64 or arm64. This adds a substantial runtime dependency only to the optional image.
 
 From this repository checkout, start with the override:
 
@@ -22,7 +22,7 @@ The override persists credentials in the dedicated `codex-account` volume. Keep 
 
 ## Local or existing deployments
 
-Install the pinned Codex runtime on the server, then configure these environment variables before starting the app:
+Install Codex 0.173.0 on the server, then configure these environment variables before starting the app:
 
 | Variable | Meaning |
 | --- | --- |

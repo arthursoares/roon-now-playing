@@ -17,18 +17,18 @@ test('Luna defaults save and reload while preserving an existing custom token ca
   await page.getByRole('button', { name: 'Advanced Settings', exact: true }).click();
   await expect(page.getByLabel('Maximum output tokens')).toHaveValue('4096');
   await expect(page.getByLabel('Reasoning effort')).toHaveValue('low');
-  await page.getByLabel('Model', { exact: true }).selectOption('gpt-5.6-luna');
+  await page.getByLabel('Model', { exact: true }).selectOption('gpt-6-luna');
   await expect(page.getByLabel('Maximum output tokens')).toHaveValue('4096');
   await expect(page.getByLabel('Reasoning effort')).toHaveValue('none');
   await page.getByRole('button', { name: 'Use recommended (2048)', exact: true }).click();
   await expect(page.getByLabel('Maximum output tokens')).toHaveValue('2048');
   await page.getByRole('button', { name: 'Save Configuration', exact: true }).click();
-  await expect.poll(() => config).toMatchObject({ model: 'gpt-5.6-luna', openaiReasoningEffort: 'none', maxOutputTokens: 2048,
+  await expect.poll(() => config).toMatchObject({ model: 'gpt-6-luna', openaiReasoningEffort: 'none', maxOutputTokens: 2048,
     prompt: 'My custom music facts prompt' });
   await page.reload();
   await page.getByRole('button', { name: 'AI Facts', exact: true }).click();
   await page.getByRole('button', { name: 'Advanced Settings', exact: true }).click();
-  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.6-luna');
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('gpt-6-luna');
   await expect(page.getByLabel('Reasoning effort')).toHaveValue('none');
   await expect(page.getByLabel('Maximum output tokens')).toHaveValue('2048');
   await page.getByLabel('Reasoning effort').scrollIntoViewIfNeeded();

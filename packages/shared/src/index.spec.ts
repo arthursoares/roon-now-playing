@@ -2,15 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   BACKGROUNDS,
   BACKGROUND_CONFIG,
+  CODEX_FACTS_MODELS,
   DEFAULT_CYCLE_LAYOUTS,
   DEFAULT_DISPLAY_SETTINGS,
   DEFAULT_FACTS_PROMPT,
   FONTS,
   FONT_CONFIG,
+  getOpenAIReasoningEffort,
+  getOpenAIReasoningEfforts,
+  getRecommendedFactsOutputTokens,
   LAYOUTS,
   LLM_MODELS,
   LLM_PROVIDERS,
   IDLE_MODES,
+  migrateOpenAIFactsModel,
+  OPENAI_FACTS_MODELS,
+  RECOMMENDED_OPENAI_FACTS_MODEL,
 } from './index';
 
 describe('shared configuration registries', () => {
@@ -70,6 +77,46 @@ describe('shared configuration registries', () => {
         expect(LLM_MODELS[provider].length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('publishes distinct current OpenAI API and Codex model catalogs', () => {
+    expect(RECOMMENDED_OPENAI_FACTS_MODEL).toBe('gpt-6-luna');
+    expect(CODEX_FACTS_MODELS).toEqual([
+      'gpt-6-luna',
+      'gpt-6.1-terra',
+      'gpt-6.2-sol',
+      'gpt-6.2-astra',
+      'gpt-6.1-sol',
+      'gpt-6-astra',
+    ]);
+    expect(OPENAI_FACTS_MODELS).toEqual([...CODEX_FACTS_MODELS, 'gpt-5.5']);
+    expect(LLM_MODELS.openai).toEqual(OPENAI_FACTS_MODELS);
+    expect(LLM_MODELS.codex).toEqual(CODEX_FACTS_MODELS);
+    expect(LLM_MODELS.codex).not.toContain('gpt-5.5');
+    expect(LLM_MODELS.codex).not.toContain('gpt-5.6-luna');
+  });
+
+  it.each([
+    ['gpt-6-luna', 'none', 2048],
+    ['gpt-6.1-terra', 'none', 2048],
+    ['gpt-6.2-sol', 'low', 8192],
+    ['gpt-6.2-astra', 'low', 8192],
+    ['gpt-6.1-sol', 'low', 8192],
+    ['gpt-6-astra', 'low', 8192],
+    ['gpt-5.5', 'none', 2048],
+  ] as const)('publishes the %s reasoning and token defaults', (model, effort, tokens) => {
+    expect(getOpenAIReasoningEffort(model)).toBe(effort);
+    expect(getOpenAIReasoningEfforts(model)).toContain('xhigh');
+    expect(getRecommendedFactsOutputTokens('openai', model)).toBe(tokens);
+  });
+
+  it('keeps explicit GPT-5.6 choices compatible without migrating them', () => {
+    for (const model of ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol']) {
+      expect(migrateOpenAIFactsModel(model)).toBe(model);
+      expect(getOpenAIReasoningEffort(model)).toBe('none');
+      expect(getRecommendedFactsOutputTokens('openai', model)).toBe(2048);
+    }
+    expect(migrateOpenAIFactsModel('gpt-5.6')).toBe('gpt-5.6-sol');
   });
 
   it('retains safe display defaults and all prompt substitutions', () => {
