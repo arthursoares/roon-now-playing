@@ -20,14 +20,26 @@ const signal = {
 describe('experimental audio signal ingress', () => {
   let server: Server;
   let dataDir: string;
+  let availableOutputs: Array<{ output_id: string; display_name: string; zone_id: string }>;
   const forward = vi.fn();
 
-  async function start(resolveZone: () => string | null = () => 'paired-zone', configured = true): Promise<string> {
+  async function start(
+    resolveZone: (outputId: string | null) => string | null = () => 'paired-zone',
+    configured = true,
+    fallbackOutputId?: string,
+  ): Promise<string> {
     forward.mockClear();
+    availableOutputs = [
+      { output_id: 'out', display_name: 'DAC', zone_id: 'paired-zone' },
+      { output_id: 'admin-output', display_name: 'Admin DAC', zone_id: 'paired-zone' },
+    ];
     dataDir = mkdtempSync(join(tmpdir(), 'roon-audio-control-'));
-    const control = configured ? new AudioSignalControl(dataDir) : null;
+    const control = configured ? new AudioSignalControl(dataDir, fallbackOutputId) : null;
     const app = express();
-    app.use('/admin', createAudioSignalAdminRouter(control));
+    app.use('/admin', createAudioSignalAdminRouter(
+      control,
+      () => availableOutputs,
+    ));
     if (control) {
       app.use('/signal', createAudioSignalRouter({
         token: 'test-token',
@@ -71,14 +83,18 @@ describe('experimental audio signal ingress', () => {
     expect(initial.headers.get('cache-control')).toBe('no-store');
     expect(await initial.json()).toEqual({ enabled: true });
 
-    expect(await (await patch(url, { mode: 'paused' })).json()).toEqual({ configured: true, enabled: false, mode: 'paused' });
+    expect(await (await patch(url, { mode: 'paused' })).json()).toMatchObject({
+      configured: true, enabled: false, mode: 'paused', outputId: null,
+    });
     expect(await (await getControl()).json()).toEqual({ enabled: false });
     expect(new AudioSignalControl(dataDir).enabled).toBe(false);
     expect((await post(url, signal)).status).toBe(503);
     expect(forward).not.toHaveBeenCalled();
 
     expect((await patch(url, { enabled: 'false' })).status).toBe(400);
-    expect(await (await patch(url, { enabled: true })).json()).toEqual({ configured: true, enabled: true, mode: 'running' });
+    expect(await (await patch(url, { enabled: true })).json()).toMatchObject({
+      configured: true, enabled: true, mode: 'running', outputId: null,
+    });
     expect(await (await getControl()).json()).toEqual({ enabled: true });
     expect((await post(url, signal)).status).toBe(204);
   });
@@ -87,7 +103,9 @@ describe('experimental audio signal ingress', () => {
     const url = await start();
     const getControl = () => fetch(`${url}/control`, { headers: { authorization: 'Bearer test-token' } });
 
-    expect(await (await patch(url, { mode: 'disabled' })).json()).toEqual({ configured: true, enabled: false, mode: 'disabled' });
+    expect(await (await patch(url, { mode: 'disabled' })).json()).toMatchObject({
+      configured: true, enabled: false, mode: 'disabled', outputId: null,
+    });
     expect(await (await getControl()).text()).toBe('{"enabled":false,"shutdown":true}');
     expect((await fetch(`${url}/control`)).status).toBe(401);
     expect(new AudioSignalControl(dataDir).mode).toBe('disabled');
@@ -96,7 +114,9 @@ describe('experimental audio signal ingress', () => {
 
     expect((await patch(url, { mode: 'shutdown' })).status).toBe(400);
     expect((await patch(url, { enabled: true })).status).toBe(409);
-    expect(await (await patch(url, { mode: 'running' })).json()).toEqual({ configured: true, enabled: true, mode: 'running' });
+    expect(await (await patch(url, { mode: 'running' })).json()).toMatchObject({
+      configured: true, enabled: true, mode: 'running', outputId: null,
+    });
     expect(await (await getControl()).json()).toEqual({ enabled: true });
   });
 
@@ -104,9 +124,82 @@ describe('experimental audio signal ingress', () => {
     await start();
     const settings = join(dataDir, 'audio-signal-settings.json');
     writeFileSync(settings, '{"enabled":false}');
-    expect(new AudioSignalControl(dataDir).mode).toBe('paused');
+    const legacy = new AudioSignalControl(dataDir, 'environment-output');
+    expect(legacy.mode).toBe('paused');
+    expect(legacy.outputId).toBe('environment-output');
     writeFileSync(settings, '{"enabled":true}');
     expect(new AudioSignalControl(dataDir).mode).toBe('running');
+    writeFileSync(settings, '{"mode":"paused"}');
+    expect(new AudioSignalControl(dataDir, 'environment-output').outputId).toBe('environment-output');
+  });
+
+  it('uses the environment output until Admin saves a selection', async () => {
+    let resolvedOutput: string | null = null;
+    const url = await start((outputId) => {
+      resolvedOutput = outputId;
+      return outputId ? 'paired-zone' : null;
+    }, true, 'environment-output');
+
+    const initial = await fetch(new URL('/admin', url));
+    expect(await initial.json()).toMatchObject({
+      outputId: 'environment-output',
+      outputs: expect.arrayContaining([
+        { output_id: 'out', display_name: 'DAC', zone_id: 'paired-zone' },
+      ]),
+    });
+    expect((await post(url, signal)).status).toBe(204);
+    expect(resolvedOutput).toBe('environment-output');
+
+    expect(await (await patch(url, { outputId: 'admin-output' })).json()).toMatchObject({
+      mode: 'running',
+      outputId: 'admin-output',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect((await post(url, signal)).status).toBe(204);
+    expect(resolvedOutput).toBe('admin-output');
+    expect(await (await patch(url, { mode: 'paused' })).json()).toMatchObject({
+      mode: 'paused',
+      outputId: 'admin-output',
+    });
+    const reloaded = new AudioSignalControl(dataDir, 'different-environment-output');
+    expect(reloaded.mode).toBe('paused');
+    expect(reloaded.outputId).toBe('admin-output');
+  });
+
+  it('does not persist the environment fallback during mode-only saves', async () => {
+    const url = await start(undefined, true, 'first-environment-output');
+    expect(await (await patch(url, { mode: 'paused' })).json()).toMatchObject({
+      mode: 'paused',
+      outputId: 'first-environment-output',
+    });
+
+    const reloaded = new AudioSignalControl(dataDir, 'second-environment-output');
+    expect(reloaded.mode).toBe('paused');
+    expect(reloaded.outputId).toBe('second-environment-output');
+  });
+
+  it('preserves a disconnected selection and validates output changes', async () => {
+    const url = await start();
+    availableOutputs.push({
+      output_id: 'disconnected-output',
+      display_name: 'Temporary DAC',
+      zone_id: 'temporary-zone',
+    });
+    const selected = await (await patch(url, { outputId: 'disconnected-output' })).json();
+    expect(selected).toMatchObject({ outputId: 'disconnected-output' });
+    expect(selected.outputs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ output_id: 'disconnected-output' }),
+    ]));
+    availableOutputs = [];
+    expect(await (await fetch(new URL('/admin', url))).json()).toMatchObject({
+      outputId: 'disconnected-output',
+      outputs: [],
+    });
+    expect((await patch(url, { outputId: 'missing-output' })).status).toBe(409);
+    expect((await patch(url, { outputId: 'disconnected-output' })).status).toBe(200);
+    expect((await patch(url, { outputId: '' })).status).toBe(400);
+    expect((await patch(url, { outputId: 'bad\noutput' })).status).toBe(400);
+    expect((await patch(url, {})).status).toBe(400);
   });
 
   it('keeps the active setting when a change cannot be saved', async () => {
@@ -115,13 +208,17 @@ describe('experimental audio signal ingress', () => {
     writeFileSync(dataDir, 'the data directory is no longer writable');
     expect((await patch(url, { mode: 'disabled' })).status).toBe(500);
     const status = await fetch(new URL('/admin', url));
-    expect(await status.json()).toEqual({ configured: true, enabled: true, mode: 'running' });
+    expect(await status.json()).toMatchObject({
+      configured: true, enabled: true, mode: 'running', outputId: null,
+    });
   });
 
   it('reports the experimental helper as unavailable without a configured token', async () => {
     const url = await start(undefined, false);
     const status = await fetch(new URL('/admin', url));
-    expect(await status.json()).toEqual({ configured: false, enabled: false, mode: 'paused' });
+    expect(await status.json()).toMatchObject({
+      configured: false, enabled: false, mode: 'paused', outputId: null, outputs: [],
+    });
     expect((await patch(url, { mode: 'running' })).status).toBe(409);
   });
 
