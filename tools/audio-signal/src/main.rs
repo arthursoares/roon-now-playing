@@ -30,7 +30,7 @@ Usage: roon-audio-signal --server <http(s)://host[:port]> --card <ALSA card>
                          [--endpoint <OUT endpoint>] [--spectrum] [--duration <seconds>]
        roon-audio-signal --discover
 
-AUDIO_SIGNAL_TOKEN must contain the same token configured on the server.
+AUDIO_SIGNAL_TOKEN must contain the token assigned to this helper in Now Playing.
 `--discover` lists local candidates without reading the token or connecting to them.
 ";
 

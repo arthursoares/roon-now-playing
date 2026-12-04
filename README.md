@@ -260,8 +260,9 @@ Environment variables (or `.env` file):
 | `PORT` | `3000` | HTTP server port |
 | `HOST` | `0.0.0.0` | Server bind address |
 | `ROON_ENABLED` | `true` | Set to `false` to disable Roon and run in external-sources-only mode |
-| `AUDIO_SIGNAL_TOKEN` | Unset | Shared token that opts the server into [experimental audio meters](docs/audio-signal-pilot.md) |
-| `AUDIO_SIGNAL_ROON_OUTPUT_ID` | Unset | Initial Roon output fallback for the helper's USB DAC. It can be selected later in Admin. |
+| `AUDIO_SIGNAL_ENABLED` | `false` | Set to `true` to enable registration for [experimental audio meter helpers](docs/audio-signal-pilot.md) |
+| `AUDIO_SIGNAL_TOKEN` | Unset | Existing helper token for installations configured before per-helper registration |
+| `AUDIO_SIGNAL_ROON_OUTPUT_ID` | Unset | Initial Roon output fallback for the existing helper. A selection in Admin takes precedence. |
 | `AUDIO_SIGNAL_MDNS` | `false` | Set to `true` to advertise the meter receiver on the local network with [DNS-SD](docs/audio-signal-pilot.md#find-the-server) |
 | `AUDIO_SIGNAL_MDNS_PORT` | Server port | Override the port in the advertisement when the LAN-facing port differs |
 | `DATA_DIR` | `./config` | Directory for persistent config (Roon state, client names, etc.) |
