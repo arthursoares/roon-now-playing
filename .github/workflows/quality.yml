@@ -36,5 +36,61 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Test experimental audio collector
+        run: cargo test --locked --manifest-path tools/audio-signal/Cargo.toml
+
       - name: Verify subscription development proxy
         run: node --test packages/client/scripts/codexProxy.test.mjs
+
+  audio-helper-arm64:
+    runs-on: ubuntu-24.04-arm
+    container: rust:1.85-slim-bookworm
+    steps:
+      - name: Install build and helper runtime
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ca-certificates git libcurl4
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Test helper on ARM64
+        run: cargo test --locked --manifest-path tools/audio-signal/Cargo.toml
+
+      - name: Build ARM64 helper
+        run: cargo build --release --locked --manifest-path tools/audio-signal/Cargo.toml
+
+      - name: Package helper
+        env:
+          SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          app_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -n 1)
+          SOURCE_DATE_EPOCH=$(git -c safe.directory="$GITHUB_WORKSPACE" show -s --format=%ct "$SOURCE_REVISION")
+          export SOURCE_DATE_EPOCH
+          tools/audio-signal/package-linux-arm64.sh \
+            tools/audio-signal/target/release/roon-audio-signal \
+            dist/audio-signal \
+            "$app_version" \
+            "$SOURCE_REVISION"
+
+      - name: Smoke-test packaged helper
+        run: |
+          archive=$(find dist/audio-signal -maxdepth 1 -name '*.tar.gz' -print -quit)
+          mkdir -p /tmp/roon-audio-signal-smoke
+          tar -xzf "$archive" -C /tmp/roon-audio-signal-smoke
+          helper=$(find /tmp/roon-audio-signal-smoke -name roon-audio-signal -type f -print -quit)
+          "$helper" --help
+          archive_directory=$(dirname "$archive")
+          archive_checksum=$(basename "$archive.sha256")
+          cd "$archive_directory"
+          sha256sum --check "$archive_checksum"
+
+      - name: Upload ARM64 helper bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: roon-audio-signal-linux-arm64-${{ github.sha }}
+          path: |
+            dist/audio-signal/*.tar.gz
+            dist/audio-signal/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14

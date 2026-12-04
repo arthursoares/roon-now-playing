@@ -12,6 +12,7 @@ import FactsOverlayLayout from '../layouts/FactsOverlayLayout.vue';
 import FactsCarouselLayout from '../layouts/FactsCarouselLayout.vue';
 import BasicLayout from '../layouts/BasicLayout.vue';
 import AlbumWallLayout from '../layouts/AlbumWallLayout.vue';
+import DedicatedSignalLayout from '../layouts/DedicatedSignalLayout.vue';
 
 const props = withDefaults(defineProps<{
   nowPlaying: NowPlayingType | null;
@@ -70,6 +71,9 @@ const layoutComponent = computed(() => {
     case 'album-wall':
     case 'album-gallery':
       return AlbumWallLayout;
+    case 'vu':
+    case 'spectrum':
+      return DedicatedSignalLayout;
     default:
       return DetailedLayout;
   }
@@ -116,6 +120,8 @@ onUnmounted(clearPendingClick);
       :background="background"
       v-bind="layout === 'album-wall' || layout === 'album-gallery'
         ? { albumHistory, galleryOnly: layout === 'album-gallery' }
+        : layout === 'vu' || layout === 'spectrum'
+          ? { kind: layout }
         : {}"
     />
   </div>

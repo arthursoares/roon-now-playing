@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { LAYOUTS, type Zone, type LayoutType, type FontType, type BackgroundType } from '@roon-screen-cover/shared';
+import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue';
+import { DEFAULT_CYCLE_LAYOUTS, type Zone, type LayoutType, type FontType, type BackgroundType } from '@roon-screen-cover/shared';
 import QRCode from 'qrcode';
 import { useWebSocket } from '../composables/useWebSocket';
 import { usePreferences } from '../composables/usePreferences';
@@ -8,6 +8,7 @@ import { useFontLoader } from '../composables/useFontLoader';
 import ZonePicker from '../components/ZonePicker.vue';
 import NowPlaying from '../components/NowPlaying.vue';
 import SmartIdleOverlay from '../components/SmartIdleOverlay.vue';
+import { AUDIO_SIGNAL_CONTEXT, type AudioSignalMode } from '../components/audioSignal';
 import { useSmartIdle } from '../composables/useSmartIdle';
 
 const {
@@ -32,6 +33,15 @@ const selectedZoneName = ref<string | null>(null);
 const currentFontScaleOverride = ref<number | null>(null);
 const currentArtworkScaleOverride = ref<number | null>(null);
 const urlZonePreference = new URLSearchParams(window.location.search).get('zone');
+const requestedSignalMode = new URLSearchParams(window.location.search).get('signal');
+const signalMode = ref<AudioSignalMode | null>(
+  requestedSignalMode === 'stereo' || requestedSignalMode === 'spectrum'
+    ? requestedSignalMode
+    : null
+);
+const requestAudioSignal = computed(() =>
+  signalMode.value !== null || layout.value === 'vu' || layout.value === 'spectrum'
+);
 
 // Handle remote settings from admin
 function handleRemoteSettings(settings: {
@@ -85,14 +95,16 @@ function handleRemoteSettings(settings: {
   reapplyUrlParams();
 }
 
-const { state: wsState, subscribeToZone, updateMetadata } = useWebSocket({
+const { state: wsState, audioSignal, subscribeToZone, updateMetadata } = useWebSocket({
   layout,
   font,
   background,
   zoneId: selectedZoneId,
   zoneName: selectedZoneName,
+  audioSignal: requestAudioSignal,
   onRemoteSettings: handleRemoteSettings,
 });
+provide(AUDIO_SIGNAL_CONTEXT, { mode: signalMode, signal: audioSignal });
 
 const { getFontFamily } = useFontLoader(font);
 
@@ -213,7 +225,7 @@ function changeZone(): void {
 function cycleLayout(): void {
   const enabled = enabledLayouts.value && enabledLayouts.value.length > 0
     ? enabledLayouts.value
-    : [...LAYOUTS];
+    : [...DEFAULT_CYCLE_LAYOUTS];
   const currentIndex = enabled.indexOf(layout.value);
   const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % enabled.length;
   const newLayout = enabled[nextIndex];

@@ -4,6 +4,7 @@ node_modules/
 # Build outputs
 dist/
 *.tsbuildinfo
+/tools/audio-signal/target/
 
 # Cache
 packages/server/cache/

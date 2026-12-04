@@ -116,6 +116,44 @@ describe('WebSocketManager settings replay', () => {
       }));
     });
   });
+
+  it('sends audio signal only to opted-in displays subscribed to the matching zone', async () => {
+    server = createServer();
+    const manager = new WebSocketManager(server, null);
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    const url = `ws://127.0.0.1:${port}/ws`;
+    const displays = await Promise.all(['one', 'two', 'three'].map(() => connect(url, sockets)));
+    displays.forEach(({ socket }, index) => {
+      socket.send(JSON.stringify({
+        ...metadata(`display:${index}`),
+        zoneId: index === 2 ? 'elsewhere' : 'active',
+        audioSignal: index !== 1,
+      }));
+    });
+    await vi.waitFor(() => {
+      displays.forEach((_display, index) => expect(manager.getClientById(`display:${index}`)).toBeDefined());
+    });
+
+    const signal = {
+      sample_rate: 96000,
+      format: 'S32_LE',
+      dac: { name: 'Topping D10s', bit_depth: 32 },
+      peak_dbfs: [-3, -6],
+      rms_dbfs: [-15, -18],
+    } as const;
+    manager.publishAudioSignal('active', { ...signal, peak_dbfs: [...signal.peak_dbfs], rms_dbfs: [...signal.rms_dbfs] });
+    const sentinel = { ...DEFAULT_DISPLAY_SETTINGS, idleDelayMinutes: 21 };
+    manager.broadcastDisplaySettings(sentinel);
+    await vi.waitFor(() => {
+      for (const display of displays) {
+        expect(display.messages).toContainEqual({ type: 'display_settings_update', settings: sentinel });
+      }
+    });
+    const packet = { type: 'audio_signal', zone_id: 'active', signal };
+    expect(displays[0].messages).toContainEqual(packet);
+    for (const display of displays.slice(1)) expect(display.messages).not.toContainEqual(packet);
+  });
 });
 
 function metadata(clientId: string) {

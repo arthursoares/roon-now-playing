@@ -6,6 +6,7 @@ import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { isDynamicBackground } from '../utils/backgrounds';
 import ProgressBar from '../components/ProgressBar.vue';
 import DynamicBackground from '../components/DynamicBackground.vue';
+import SignalPreview from '../components/SignalPreview.vue';
 
 const props = defineProps<{
   track: Track | null;
@@ -149,6 +150,8 @@ const ambientStyle = computed(() => {
             />
           </div>
 
+          <SignalPreview />
+
           <!-- Zone indicator -->
           <div class="zone-indicator">
             <span class="zone-name">{{ zoneName }}</span>
@@ -219,6 +222,8 @@ const ambientStyle = computed(() => {
               :show-time="true"
             />
           </div>
+
+          <SignalPreview />
 
           <!-- Zone indicator -->
           <div class="zone-indicator">

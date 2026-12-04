@@ -1,6 +1,8 @@
-import { createApp, defineComponent, h, nextTick, ref, type App, type Ref } from 'vue';
+import { createApp, defineComponent, h, nextTick, provide, ref, shallowRef, type App, type Ref } from 'vue';
+import type { AudioSignalFrame, LayoutType, NowPlaying as NowPlayingType } from '@roon-screen-cover/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NowPlaying from './NowPlaying.vue';
+import { AUDIO_SIGNAL_CONTEXT } from './audioSignal';
 
 describe('NowPlaying tap controls', () => {
   let app: App<Element> | null;
@@ -25,13 +27,21 @@ describe('NowPlaying tap controls', () => {
     vi.useRealTimers();
   });
 
-  function mount(): HTMLElement {
+  function mount(options: {
+    layout?: LayoutType;
+    nowPlaying?: NowPlayingType | null;
+    signal?: AudioSignalFrame | null;
+  } = {}): HTMLElement {
     app = createApp(defineComponent({
       setup() {
+        provide(AUDIO_SIGNAL_CONTEXT, {
+          mode: ref(null),
+          signal: shallowRef(options.signal ?? null),
+        });
         return () => h(NowPlaying, {
-          nowPlaying: null,
+          nowPlaying: options.nowPlaying ?? null,
           zone: { id: 'zone', display_name: 'Test Zone' },
-          layout: 'detailed',
+          layout: options.layout ?? 'detailed',
           background: 'black',
           lockInteractions: lockInteractions.value,
           onCycleLayout: cycleLayout,
@@ -115,5 +125,14 @@ describe('NowPlaying tap controls', () => {
 
     expect(cycleLayout).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ['vu', '.vu-layout'],
+    ['spectrum', '.spectrum-layout'],
+  ] as const)('routes the %s layout through the dedicated signal wrapper', (layout, selector) => {
+    mount({ layout });
+
+    expect(host.querySelector(selector)).not.toBeNull();
   });
 });

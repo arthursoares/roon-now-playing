@@ -24,8 +24,8 @@ export interface NowPlaying {
   seek_position: number;
 }
 
-// Layout options
-export const LAYOUTS = [
+// Dedicated signal views can be selected explicitly or added to a screen's tap cycle.
+export const DEFAULT_CYCLE_LAYOUTS = [
   'detailed',
   'minimal',
   'fullscreen',
@@ -38,6 +38,7 @@ export const LAYOUTS = [
   'album-wall',
   'album-gallery',
 ] as const;
+export const LAYOUTS = [...DEFAULT_CYCLE_LAYOUTS, 'vu', 'spectrum'] as const;
 export type LayoutType = (typeof LAYOUTS)[number];
 
 // Font options
@@ -293,6 +294,31 @@ export interface ServerSeekMessage {
   seek_position: number;
 }
 
+export const AUDIO_SIGNAL_SPECTRUM_BANDS = 24;
+export const AUDIO_SIGNAL_MIN_DBFS = -120;
+
+export interface AudioSignalDac {
+  name: string;
+  /** Sample width advertised by the active USB playback format. */
+  bit_depth?: number;
+}
+
+export interface AudioSignalFrame {
+  sample_rate: number;
+  format: 'S32_LE';
+  dac?: AudioSignalDac;
+  peak_dbfs: [number, number];
+  rms_dbfs: [number, number];
+  /** 24 bands on a logarithmic frequency scale from 60 Hz to 16 kHz. */
+  spectrum_dbfs?: number[];
+}
+
+export interface ServerAudioSignalMessage {
+  type: 'audio_signal';
+  zone_id: string;
+  signal: AudioSignalFrame;
+}
+
 export interface RecentAlbum {
   id: string;
   artist: string;
@@ -366,6 +392,7 @@ export interface ClientMetadataMessage {
   zoneName: string | null;
   userAgent: string | null;
   isAdmin?: boolean;
+  audioSignal?: boolean;
 }
 
 export interface ServerClientsListMessage {
@@ -488,6 +515,7 @@ export type ServerMessage =
   | ServerZonesMessage
   | ServerNowPlayingMessage
   | ServerSeekMessage
+  | ServerAudioSignalMessage
   | ServerAlbumHistoryMessage
   | ServerErrorMessage
   | ServerConnectionMessage
