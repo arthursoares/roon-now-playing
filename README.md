@@ -538,6 +538,15 @@ pnpm build
 docker compose -f docker-compose.dev.yml up --build
 ```
 
+### Playback context for layouts
+
+Display layouts can inject `PLAYBACK_CONTEXT` for the selected zone's **Up Next**
+and **Previous** data. This doesn't change what a layout renders by default.
+Up Next is available from Roon Transport; `null` means unavailable and `[]`
+means an empty queue. Previous is the last track the server observed before a
+track change, not Roon profile history. Neither field is required from external
+playback sources.
+
 ### Visual testing & approval matrix
 
 UI work is reviewed against screenshots, not just code. The **approved review

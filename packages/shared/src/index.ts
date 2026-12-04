@@ -13,6 +13,8 @@ export interface Track {
   artwork_key: string | null;
 }
 
+export type PreviousTrack = Pick<Track, 'title' | 'artist'>;
+
 // Playback state
 export type PlaybackState = 'playing' | 'paused' | 'stopped';
 
@@ -22,6 +24,7 @@ export interface NowPlaying {
   state: PlaybackState;
   track: Track | null;
   seek_position: number;
+  previous_track?: PreviousTrack;
 }
 
 // Dedicated signal views can be selected explicitly or added to a screen's tap cycle.
@@ -285,6 +288,7 @@ Return only a JSON array of strings, one fact per string, with 1-2 sentences per
 export interface ClientSubscribeMessage {
   type: 'subscribe';
   zone_id: string;
+  include_queue?: boolean;
 }
 
 export interface ClientUnsubscribeMessage {
@@ -303,6 +307,20 @@ export interface ServerNowPlayingMessage {
   state: PlaybackState;
   track: Track | null;
   seek_position: number;
+  previous_track?: PreviousTrack;
+}
+
+export interface QueueTrack {
+  title: string;
+  artist: string;
+  duration_seconds?: number;
+}
+
+export interface ServerQueueMessage {
+  type: 'queue';
+  zone_id: string;
+  /** null means unavailable; an empty list means no upcoming tracks. */
+  tracks: QueueTrack[] | null;
 }
 
 export interface ServerSeekMessage {
@@ -532,6 +550,7 @@ export type ServerMessage =
   | ServerZonesMessage
   | ServerNowPlayingMessage
   | ServerSeekMessage
+  | ServerQueueMessage
   | ServerAudioSignalMessage
   | ServerAlbumHistoryMessage
   | ServerErrorMessage
