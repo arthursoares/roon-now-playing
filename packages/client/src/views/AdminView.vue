@@ -111,11 +111,36 @@ interface AudioSignalControl {
   configured: boolean;
   enabled: boolean;
   mode: 'running' | 'paused' | 'disabled';
+  outputId: string | null;
+  helpers: AudioSignalHelper[];
+  outputs: AudioSignalOutput[];
+}
+
+interface AudioSignalHelper {
+  id: string;
+  name: string;
+  mode: 'running' | 'paused' | 'disabled';
+  outputId: string | null;
+}
+
+interface AudioSignalOutput {
+  output_id: string;
+  display_name: string;
+  zone_id: string;
+  zone_name?: string;
 }
 
 const audioSignalControl = ref<AudioSignalControl | null>(null);
-const audioSignalControlSaving = ref(false);
+const audioSignalSaving = ref<Record<string, boolean>>({});
 const audioSignalControlError = ref<string | null>(null);
+const newAudioSignalHelperName = ref('');
+const newAudioSignalOutputId = ref('');
+const newAudioSignalToken = ref('');
+const newAudioSignalTokenCopied = ref(false);
+const registeringAudioSignalHelper = ref(false);
+const audioSignalMutationBusy = computed(() =>
+  registeringAudioSignalHelper.value || Object.values(audioSignalSaving.value).some(Boolean)
+);
 
 // Display settings state
 const displaySettings = ref<DisplaySettings>({ ...DEFAULT_DISPLAY_SETTINGS });
@@ -551,40 +576,141 @@ async function loadSourcesData(): Promise<void> {
   sourcesLoading.value = false;
 }
 
-async function loadAudioSignalControl(): Promise<void> {
+async function loadAudioSignalControl(): Promise<boolean> {
   try {
     const response = await fetch('/api/admin/audio-signal');
     if (response.ok) {
       audioSignalControl.value = await response.json() as AudioSignalControl;
+      return true;
     }
   } catch (error) {
     console.error('Failed to load audio signal control:', error);
   }
+  return false;
 }
 
-async function toggleAudioSignalControl(): Promise<void> {
-  if (!audioSignalControl.value) return;
-  await updateAudioSignalControl(audioSignalControl.value.mode === 'running' ? 'paused' : 'running');
+async function refreshAudioSignalControl(): Promise<void> {
+  audioSignalSaving.value = { ...audioSignalSaving.value, refresh: true };
+  audioSignalControlError.value = null;
+  if (!await loadAudioSignalControl()) {
+    audioSignalControlError.value = 'Failed to refresh Roon outputs';
+  }
+  audioSignalSaving.value = { ...audioSignalSaving.value, refresh: false };
 }
 
-async function updateAudioSignalControl(mode: AudioSignalControl['mode']): Promise<void> {
-  audioSignalControlSaving.value = true;
+function audioSignalOutputLabel(output: AudioSignalOutput): string {
+  if (output.zone_name && output.zone_name !== output.display_name) {
+    return output.zone_name + ' · ' + output.display_name;
+  }
+  return output.zone_name || output.display_name;
+}
+
+function audioSignalHelper(helperId: string): AudioSignalHelper | undefined {
+  return audioSignalControl.value?.helpers.find((helper) => helper.id === helperId);
+}
+
+function audioSignalOutputAssigned(outputId: string, exceptHelperId?: string): boolean {
+  return audioSignalControl.value?.helpers.some((helper) =>
+    helper.id !== exceptHelperId && helper.outputId === outputId
+  ) ?? false;
+}
+
+async function selectAudioSignalOutput(helperId: string, event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  const outputId = select.value;
+  if (!outputId) return;
+  const saved = await saveAudioSignalHelper(helperId, { outputId });
+  if (!saved) select.value = audioSignalHelper(helperId)?.outputId ?? '';
+}
+
+async function saveAudioSignalHelper(helperId: string, settings: {
+  mode?: AudioSignalHelper['mode'];
+  outputId?: string;
+}): Promise<boolean> {
+  audioSignalSaving.value = { ...audioSignalSaving.value, [helperId]: true };
   audioSignalControlError.value = null;
   try {
-    const response = await fetch('/api/admin/audio-signal', {
+    const response = await fetch('/api/admin/audio-signal/helpers/' + encodeURIComponent(helperId), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify(settings),
     });
     const data = await response.json();
     if (!response.ok) {
       throw new Error(data.message || data.error || 'Failed to update audio signal helper');
     }
     audioSignalControl.value = data as AudioSignalControl;
+    return true;
   } catch (error) {
     audioSignalControlError.value = error instanceof Error ? error.message : 'Failed to update audio signal helper';
+    return false;
   } finally {
-    audioSignalControlSaving.value = false;
+    audioSignalSaving.value = { ...audioSignalSaving.value, [helperId]: false };
+  }
+}
+
+async function toggleAudioSignalHelper(helper: AudioSignalHelper): Promise<void> {
+  await saveAudioSignalHelper(helper.id, {
+    mode: helper.mode === 'running' ? 'paused' : 'running',
+  });
+}
+
+async function registerAudioSignalHelper(): Promise<void> {
+  const name = newAudioSignalHelperName.value.trim();
+  const outputId = newAudioSignalOutputId.value;
+  if (!name || !outputId) return;
+
+  registeringAudioSignalHelper.value = true;
+  audioSignalControlError.value = null;
+  newAudioSignalToken.value = '';
+  newAudioSignalTokenCopied.value = false;
+  try {
+    const response = await fetch('/api/admin/audio-signal/helpers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, outputId }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message || data.error || 'Failed to register audio helper');
+    }
+    newAudioSignalToken.value = data.token;
+    newAudioSignalHelperName.value = '';
+    newAudioSignalOutputId.value = '';
+    await loadAudioSignalControl();
+  } catch (error) {
+    audioSignalControlError.value = error instanceof Error ? error.message : 'Failed to register audio helper';
+  } finally {
+    registeringAudioSignalHelper.value = false;
+  }
+}
+
+async function copyAudioSignalToken(): Promise<void> {
+  if (!newAudioSignalToken.value) return;
+  try {
+    await navigator.clipboard.writeText(newAudioSignalToken.value);
+    newAudioSignalTokenCopied.value = true;
+  } catch {
+    audioSignalControlError.value = 'Failed to copy helper token';
+  }
+}
+
+async function removeAudioSignalHelper(helper: AudioSignalHelper): Promise<void> {
+  audioSignalSaving.value = { ...audioSignalSaving.value, [helper.id]: true };
+  audioSignalControlError.value = null;
+  try {
+    const response = await fetch('/api/admin/audio-signal/helpers/' + encodeURIComponent(helper.id), {
+      method: 'DELETE',
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message || data.error || 'Failed to remove audio helper');
+    }
+    audioSignalControl.value = data as AudioSignalControl;
+  } catch (error) {
+    audioSignalControlError.value = error instanceof Error ? error.message : 'Failed to remove audio helper';
+  } finally {
+    audioSignalSaving.value = { ...audioSignalSaving.value, [helper.id]: false };
   }
 }
 
@@ -1394,46 +1520,146 @@ onMounted(() => {
 
         <div v-else class="sources-layout">
           <div v-if="audioSignalControl?.configured" class="config-card">
-            <h2 class="card-title">Experimental audio signal</h2>
-            <p class="card-desc">Control the paired meter helper on the audio device.</p>
+            <div class="audio-signal-heading">
+              <div>
+                <h2 class="card-title">Audio meter helpers</h2>
+                <p class="card-desc">Pair each playback device with the Roon area it measures.</p>
+              </div>
+              <button
+                type="button"
+                class="btn-small"
+                :disabled="audioSignalMutationBusy"
+                @click="refreshAudioSignalControl"
+              >{{ audioSignalSaving.refresh ? 'Refreshing...' : 'Refresh areas' }}</button>
+            </div>
             <p v-if="audioSignalControlError" role="alert" class="message-card error">{{ audioSignalControlError }}</p>
 
-            <div class="toggle-setting">
-              <div class="toggle-info">
-                <span class="toggle-label">{{ audioSignalControl.mode === 'disabled' ? 'Disabled in Now Playing' : 'Audio capture' }}</span>
-                <p class="toggle-desc">
-                  {{ audioSignalControl.mode === 'running'
-                    ? 'Enabled for the selected DAC.'
-                    : audioSignalControl.mode === 'paused'
-                      ? 'Paused. Allow a few seconds for the helper to stop capture and analysis.'
-                      : 'Allow the helper here, then start the service on the playback device.' }}
-                </p>
-              </div>
-              <div class="audio-signal-actions">
+            <div v-if="audioSignalControl.helpers.length === 0" class="audio-signal-empty">
+              No helpers registered yet.
+            </div>
+
+            <article
+              v-for="helper in audioSignalControl.helpers"
+              :key="helper.id"
+              class="audio-helper-row"
+            >
+              <div class="audio-helper-title">
+                <div>
+                  <h3>{{ helper.name }}</h3>
+                  <span class="audio-helper-state" :class="'audio-helper-state--' + helper.mode">
+                    {{ helper.mode === 'running' ? 'Enabled' : helper.mode === 'paused' ? 'Paused' : 'Disabled' }}
+                  </span>
+                </div>
                 <button
-                  v-if="audioSignalControl.mode === 'disabled'"
+                  v-if="helper.id !== 'legacy'"
                   type="button"
-                  class="btn-small"
-                  :disabled="audioSignalControlSaving"
-                  @click="updateAudioSignalControl('running')"
-                >{{ audioSignalControlSaving ? 'Saving...' : 'Allow helper' }}</button>
-                <template v-else>
+                  class="btn-small btn-warning"
+                  :disabled="audioSignalMutationBusy"
+                  @click="removeAudioSignalHelper(helper)"
+                >Remove</button>
+              </div>
+
+              <div class="audio-helper-controls">
+                <div class="form-field">
+                  <label :for="'audio-helper-area-' + helper.id">Roon area</label>
+                  <select
+                    :id="'audio-helper-area-' + helper.id"
+                    :value="helper.outputId ?? ''"
+                    :disabled="audioSignalMutationBusy || audioSignalControl.outputs.length === 0"
+                    @change="selectAudioSignalOutput(helper.id, $event)"
+                  >
+                    <option v-if="!helper.outputId" value="" disabled>Select an area</option>
+                    <option
+                      v-if="helper.outputId && !audioSignalControl.outputs.some(output => output.output_id === helper.outputId)"
+                      :value="helper.outputId"
+                    >Previously selected area (currently unavailable)</option>
+                    <option
+                      v-for="output in audioSignalControl.outputs"
+                      :key="output.output_id"
+                      :value="output.output_id"
+                      :disabled="audioSignalOutputAssigned(output.output_id, helper.id)"
+                    >{{ audioSignalOutputLabel(output) }}</option>
+                  </select>
+                </div>
+
+                <div class="audio-signal-actions">
                   <button
+                    v-if="helper.mode === 'disabled'"
                     type="button"
                     class="btn-small"
-                    :disabled="audioSignalControlSaving"
-                    @click="toggleAudioSignalControl"
-                  >{{ audioSignalControlSaving ? 'Saving...' : audioSignalControl.mode === 'running' ? 'Pause helper' : 'Resume helper' }}</button>
-                  <button
-                    type="button"
-                    class="btn-small btn-warning"
-                    :disabled="audioSignalControlSaving"
-                    @click="updateAudioSignalControl('disabled')"
-                  >Disable helper</button>
-                </template>
+                    :disabled="audioSignalMutationBusy"
+                    @click="saveAudioSignalHelper(helper.id, { mode: 'running' })"
+                  >{{ audioSignalSaving[helper.id] ? 'Saving...' : 'Allow helper' }}</button>
+                  <template v-else>
+                    <button
+                      type="button"
+                      class="btn-small"
+                      :disabled="audioSignalMutationBusy"
+                      @click="toggleAudioSignalHelper(helper)"
+                    >{{ audioSignalSaving[helper.id] ? 'Saving...' : helper.mode === 'running' ? 'Pause' : 'Resume' }}</button>
+                    <button
+                      type="button"
+                      class="btn-small btn-warning"
+                      :disabled="audioSignalMutationBusy"
+                      @click="saveAudioSignalHelper(helper.id, { mode: 'disabled' })"
+                    >Disable</button>
+                  </template>
+                </div>
               </div>
+              <p class="toggle-desc">
+                {{ helper.mode === 'disabled'
+                  ? 'Allow this helper here, then start its service on the playback device.'
+                  : helper.outputId
+                    ? 'Meter-enabled displays set to this Roon area use this helper.'
+                    : 'Choose the Roon area connected to this helper’s DAC.' }}
+              </p>
+            </article>
+
+            <div v-if="newAudioSignalToken" class="message-card success audio-helper-token">
+              <div>
+                <strong>Helper token created</strong>
+                <p>The helper reuses this credential. Copy it now because it will not be shown again.</p>
+                <code>{{ newAudioSignalToken }}</code>
+              </div>
+              <button type="button" class="btn-small" @click="copyAudioSignalToken">
+                {{ newAudioSignalTokenCopied ? 'Copied' : 'Copy token' }}
+              </button>
             </div>
-            <p v-if="audioSignalControl.mode !== 'disabled'" class="toggle-desc">Disabling stops the helper process. To use it again, allow it here and then start it locally.</p>
+
+            <form class="audio-helper-registration" @submit.prevent="registerAudioSignalHelper">
+              <h3>Add helper</h3>
+              <div class="audio-helper-registration-fields">
+                <div class="form-field">
+                  <label for="new-audio-helper-name">Helper name</label>
+                  <input
+                    id="new-audio-helper-name"
+                    v-model="newAudioSignalHelperName"
+                    type="text"
+                    maxlength="64"
+                    placeholder="HiFi Raspberry Pi"
+                    autocomplete="off"
+                  />
+                </div>
+                <div class="form-field">
+                  <label for="new-audio-helper-area">Roon area</label>
+                  <select id="new-audio-helper-area" v-model="newAudioSignalOutputId">
+                    <option value="" disabled>Select an area</option>
+                    <option
+                      v-for="output in audioSignalControl.outputs"
+                      :key="output.output_id"
+                      :value="output.output_id"
+                      :disabled="audioSignalOutputAssigned(output.output_id)"
+                    >{{ audioSignalOutputLabel(output) }}</option>
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  class="btn-primary btn-small"
+                  :disabled="audioSignalMutationBusy || !newAudioSignalHelperName.trim() || !newAudioSignalOutputId"
+                >{{ registeringAudioSignalHelper ? 'Adding...' : 'Add helper' }}</button>
+              </div>
+              <p class="toggle-desc">The token is shown once and reused by this helper.</p>
+            </form>
           </div>
 
           <!-- API Key Configuration Card -->
@@ -2863,12 +3089,111 @@ onMounted(() => {
   gap: 8px;
 }
 
+.audio-signal-heading,
+.audio-helper-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.audio-signal-heading {
+  margin-bottom: 20px;
+}
+
+.audio-helper-row {
+  padding: 18px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.audio-helper-row h3,
+.audio-helper-registration h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.audio-helper-state {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.audio-helper-state--running {
+  color: #6ee7b7;
+}
+
+.audio-helper-state--disabled {
+  color: #fca5a5;
+}
+
+.audio-helper-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.audio-signal-empty {
+  padding: 16px 0;
+  color: var(--text-muted);
+}
+
+.audio-helper-token {
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.audio-helper-token p {
+  margin: 4px 0 8px;
+}
+
+.audio-helper-token code {
+  overflow-wrap: anywhere;
+}
+
+.audio-helper-registration {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.audio-helper-registration-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin: 14px 0 8px;
+}
+
 .toggle-label {
   display: block;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 4px;
+}
+
+@media (max-width: 500px) {
+  .audio-signal-heading,
+  .audio-helper-title {
+    align-items: flex-start;
+  }
+
+  .audio-helper-controls,
+  .audio-helper-registration-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .audio-signal-actions {
+    justify-content: flex-start;
+  }
+
+  .audio-helper-token {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 .toggle-desc {
