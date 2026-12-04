@@ -11,14 +11,18 @@ Add stereo VU meters or a 24-band spectrum to a Now Playing display. The helper 
 ## Pair an output
 
 1. Set a random `AUDIO_SIGNAL_TOKEN` in the Now Playing server environment and start the server. This opts the server into the pilot. With Docker Compose, pass the variable through to the service's environment. Keep the token private.
-2. With the Roon integration connected, run this on the server host with the token in your shell environment. Use the actual HTTP port if you changed it from `3000`.
+2. With the Roon integration connected, open **Admin → Sources → Experimental audio signal** and choose the Roon output connected to the USB DAC. The choice is saved in `DATA_DIR` and applies immediately, including when Roon moves that output between zones.
 
-   ```sh
-   printf 'Authorization: Bearer %s\n' "$AUDIO_SIGNAL_TOKEN" |
-     curl --fail-with-body --header @- http://localhost:3000/api/experimental/audio-signal/outputs
-   ```
+The selected output remains saved while it is disconnected. If the output list is empty, confirm that Now Playing is connected and authorized in Roon.
 
-3. Find the DAC's Roon output in the response. Set `AUDIO_SIGNAL_ROON_OUTPUT_ID` to its `output_id` in the server environment and restart the server. Now Playing follows the output into its current zone. If regrouping replaces the zone selected on a display, select the new zone on that display.
+For command-line setup or an existing deployment, `AUDIO_SIGNAL_ROON_OUTPUT_ID` remains an initial fallback. List output IDs from the server host with the token in your shell environment:
+
+```sh
+printf 'Authorization: Bearer %s\n' "$AUDIO_SIGNAL_TOKEN" |
+  curl --fail-with-body --header @- http://localhost:3000/api/experimental/audio-signal/outputs
+```
+
+Set `AUDIO_SIGNAL_ROON_OUTPUT_ID` before starting the server when you want the environment fallback. A later selection in Admin is persisted and takes precedence. If regrouping replaces the zone selected on a display, select the new zone on that display.
 
 An external source can also be paired by setting `AUDIO_SIGNAL_EXTERNAL_ZONE_ID` to its ID from `/api/zones` in place of the Roon output ID. This is useful for testing with isolated playback metadata.
 

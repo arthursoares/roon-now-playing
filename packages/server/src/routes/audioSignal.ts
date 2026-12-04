@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { json, Router } from 'express';
@@ -13,7 +13,7 @@ import { logger } from '../logger.js';
 interface AudioSignalOptions {
   token: string;
   control: AudioSignalControl;
-  resolveZone: () => string | null;
+  resolveZone: (outputId: string | null) => string | null;
   listOutputs: () => Array<{ output_id: string; display_name: string; zone_id: string }>;
   forward: (zoneId: string, signal: AudioSignalFrame) => void;
 }
@@ -29,12 +29,22 @@ function modeFromSettings({ mode, enabled }: { mode?: unknown; enabled?: unknown
   return mode;
 }
 
+function isOutputId(value: unknown): value is string {
+  return typeof value === 'string'
+    && value.length > 0
+    && value.length <= 256
+    && !/\p{Cc}/u.test(value);
+}
+
 export class AudioSignalControl {
   private readonly filePath: string;
   private currentMode: AudioSignalMode = 'running';
+  private savedOutputId: string | null = null;
+  private readonly fallbackOutputId: string | null;
 
-  constructor(private readonly dataDir: string) {
+  constructor(private readonly dataDir: string, fallbackOutputId?: string) {
     this.filePath = join(dataDir, 'audio-signal-settings.json');
+    this.fallbackOutputId = isOutputId(fallbackOutputId) ? fallbackOutputId : null;
     let saved: string;
     try {
       saved = readFileSync(this.filePath, 'utf8');
@@ -47,9 +57,14 @@ export class AudioSignalControl {
     }
 
     try {
-      const mode = modeFromSettings(JSON.parse(saved));
+      const settings = JSON.parse(saved) as { mode?: unknown; enabled?: unknown; outputId?: unknown };
+      const mode = modeFromSettings(settings);
       if (!isAudioSignalMode(mode)) throw new Error('Invalid audio signal mode');
+      if (settings.outputId !== undefined && !isOutputId(settings.outputId)) {
+        throw new Error('Invalid audio signal output');
+      }
       this.currentMode = mode;
+      if (settings.outputId !== undefined) this.savedOutputId = settings.outputId;
     } catch {
       this.currentMode = 'paused';
       logger.error('Invalid audio signal settings. Helper paused.');
@@ -64,21 +79,33 @@ export class AudioSignalControl {
     return this.currentMode;
   }
 
-  setMode(mode: AudioSignalMode): void {
+  get outputId(): string | null {
+    return this.savedOutputId ?? this.fallbackOutputId;
+  }
+
+  update(settings: { mode?: AudioSignalMode; outputId?: string }): void {
+    const mode = settings.mode ?? this.currentMode;
+    const outputId = settings.outputId ?? this.savedOutputId;
     mkdirSync(this.dataDir, { recursive: true });
-    const temporary = `${this.filePath}.tmp`;
-    writeFileSync(temporary, JSON.stringify({ mode }));
+    const temporary = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(temporary, JSON.stringify({ mode, ...(outputId ? { outputId } : {}) }));
     renameSync(temporary, this.filePath);
     this.currentMode = mode;
+    this.savedOutputId = outputId;
   }
 }
 
-export function createAudioSignalAdminRouter(control: AudioSignalControl | null): Router {
+export function createAudioSignalAdminRouter(
+  control: AudioSignalControl | null,
+  listOutputs: () => Array<{ output_id: string; display_name: string; zone_id: string }> = () => [],
+): Router {
   const router = Router();
   const state = () => ({
     configured: control !== null,
     enabled: control?.enabled ?? false,
     mode: control?.mode ?? 'paused',
+    outputId: control?.outputId ?? null,
+    outputs: control ? listOutputs() : [],
   });
 
   router.get('/', (_req, res) => {
@@ -90,18 +117,37 @@ export function createAudioSignalAdminRouter(control: AudioSignalControl | null)
       res.status(409).json({ error: 'Audio signal is not configured' });
       return;
     }
-    const settings = (req.body ?? {}) as { mode?: unknown; enabled?: unknown };
-    const mode = modeFromSettings(settings);
-    if (!isAudioSignalMode(mode)) {
+    const settings = (req.body ?? {}) as { mode?: unknown; enabled?: unknown; outputId?: unknown };
+    const requestedMode = modeFromSettings(settings);
+    if (requestedMode !== undefined && !isAudioSignalMode(requestedMode)) {
       res.status(400).json({ error: 'Mode must be running, paused, or disabled' });
       return;
     }
-    if (settings.mode === undefined && control.mode === 'disabled') {
+    if (settings.outputId !== undefined && !isOutputId(settings.outputId)) {
+      res.status(400).json({ error: 'Output ID must be a non-empty string of 256 characters or fewer' });
+      return;
+    }
+    if (
+      settings.outputId !== undefined
+      && settings.outputId !== control.outputId
+      && !listOutputs().some((output) => output.output_id === settings.outputId)
+    ) {
+      res.status(409).json({ error: 'Roon output is no longer available; refresh the output list' });
+      return;
+    }
+    if (requestedMode === undefined && settings.outputId === undefined) {
+      res.status(400).json({ error: 'Mode or output ID is required' });
+      return;
+    }
+    if (settings.mode === undefined && settings.enabled !== undefined && control.mode === 'disabled') {
       res.status(409).json({ error: 'Use Allow helper to enable a disabled helper' });
       return;
     }
     try {
-      control.setMode(mode);
+      control.update({
+        ...(requestedMode !== undefined ? { mode: requestedMode } : {}),
+        ...(settings.outputId !== undefined ? { outputId: settings.outputId } : {}),
+      });
     } catch {
       logger.error('Failed to save audio signal settings');
       res.status(500).json({ error: 'Could not save audio signal settings' });
@@ -200,7 +246,7 @@ export function createAudioSignalRouter({ token, control, resolveZone, listOutpu
     }
     nextFrameAt = now + 20;
 
-    const zoneId = resolveZone();
+    const zoneId = resolveZone(control.outputId);
     if (!zoneId) {
       res.sendStatus(409);
       return;

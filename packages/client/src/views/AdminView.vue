@@ -111,6 +111,8 @@ interface AudioSignalControl {
   configured: boolean;
   enabled: boolean;
   mode: 'running' | 'paused' | 'disabled';
+  outputId: string | null;
+  outputs: Array<{ output_id: string; display_name: string; zone_id: string }>;
 }
 
 const audioSignalControl = ref<AudioSignalControl | null>(null);
@@ -551,15 +553,26 @@ async function loadSourcesData(): Promise<void> {
   sourcesLoading.value = false;
 }
 
-async function loadAudioSignalControl(): Promise<void> {
+async function loadAudioSignalControl(): Promise<boolean> {
   try {
     const response = await fetch('/api/admin/audio-signal');
     if (response.ok) {
       audioSignalControl.value = await response.json() as AudioSignalControl;
+      return true;
     }
   } catch (error) {
     console.error('Failed to load audio signal control:', error);
   }
+  return false;
+}
+
+async function refreshAudioSignalControl(): Promise<void> {
+  audioSignalControlSaving.value = true;
+  audioSignalControlError.value = null;
+  if (!await loadAudioSignalControl()) {
+    audioSignalControlError.value = 'Failed to refresh Roon outputs';
+  }
+  audioSignalControlSaving.value = false;
 }
 
 async function toggleAudioSignalControl(): Promise<void> {
@@ -568,21 +581,38 @@ async function toggleAudioSignalControl(): Promise<void> {
 }
 
 async function updateAudioSignalControl(mode: AudioSignalControl['mode']): Promise<void> {
+  await saveAudioSignalControl({ mode });
+}
+
+async function selectAudioSignalOutput(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  const outputId = select.value;
+  if (!outputId) return;
+  const saved = await saveAudioSignalControl({ outputId });
+  if (!saved) select.value = audioSignalControl.value?.outputId ?? '';
+}
+
+async function saveAudioSignalControl(settings: {
+  mode?: AudioSignalControl['mode'];
+  outputId?: string;
+}): Promise<boolean> {
   audioSignalControlSaving.value = true;
   audioSignalControlError.value = null;
   try {
     const response = await fetch('/api/admin/audio-signal', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify(settings),
     });
     const data = await response.json();
     if (!response.ok) {
       throw new Error(data.message || data.error || 'Failed to update audio signal helper');
     }
     audioSignalControl.value = data as AudioSignalControl;
+    return true;
   } catch (error) {
     audioSignalControlError.value = error instanceof Error ? error.message : 'Failed to update audio signal helper';
+    return false;
   } finally {
     audioSignalControlSaving.value = false;
   }
@@ -1398,12 +1428,48 @@ onMounted(() => {
             <p class="card-desc">Control the paired meter helper on the audio device.</p>
             <p v-if="audioSignalControlError" role="alert" class="message-card error">{{ audioSignalControlError }}</p>
 
+            <div class="form-field full-width">
+              <div class="audio-signal-output-heading">
+                <label for="audio-signal-output">Roon output</label>
+                <button
+                  type="button"
+                  class="btn-small"
+                  :disabled="audioSignalControlSaving"
+                  @click="refreshAudioSignalControl"
+                >Refresh outputs</button>
+              </div>
+              <select
+                id="audio-signal-output"
+                :value="audioSignalControl.outputId ?? ''"
+                :disabled="audioSignalControlSaving || audioSignalControl.outputs.length === 0"
+                @change="selectAudioSignalOutput"
+              >
+                <option v-if="!audioSignalControl.outputId" value="" disabled>Select a Roon output</option>
+                <option
+                  v-if="audioSignalControl.outputId && !audioSignalControl.outputs.some(output => output.output_id === audioSignalControl?.outputId)"
+                  :value="audioSignalControl.outputId"
+                >Previously selected output (currently unavailable)</option>
+                <option
+                  v-for="output in audioSignalControl.outputs"
+                  :key="output.output_id"
+                  :value="output.output_id"
+                >{{ output.display_name }}</option>
+              </select>
+              <p class="toggle-desc">
+                {{ audioSignalControl.outputs.length
+                  ? 'Meter data follows this output when Roon moves it between zones.'
+                  : audioSignalControl.outputId
+                    ? 'The saved output is unavailable while Roon is disconnected.'
+                    : 'Connect Roon to choose the USB DAC output.' }}
+              </p>
+            </div>
+
             <div class="toggle-setting">
               <div class="toggle-info">
                 <span class="toggle-label">{{ audioSignalControl.mode === 'disabled' ? 'Disabled in Now Playing' : 'Audio capture' }}</span>
                 <p class="toggle-desc">
                   {{ audioSignalControl.mode === 'running'
-                    ? 'Enabled for the selected DAC.'
+                    ? audioSignalControl.outputId ? 'Enabled for the selected DAC.' : 'Enabled. Select the Roon output connected to this DAC.'
                     : audioSignalControl.mode === 'paused'
                       ? 'Paused. Allow a few seconds for the helper to stop capture and analysis.'
                       : 'Allow the helper here, then start the service on the playback device.' }}
@@ -2861,6 +2927,12 @@ onMounted(() => {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.audio-signal-output-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .toggle-label {

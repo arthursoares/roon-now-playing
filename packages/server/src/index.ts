@@ -76,22 +76,24 @@ async function main(): Promise<void> {
   wsManager.setExternalSourceManager(externalSourceManager);
 
   const audioSignalToken = process.env.AUDIO_SIGNAL_TOKEN;
-  const audioSignalControl = audioSignalToken ? new AudioSignalControl(process.env.DATA_DIR || './config') : null;
-  app.use('/api/admin/audio-signal', createAudioSignalAdminRouter(audioSignalControl));
+  const audioSignalControl = audioSignalToken
+    ? new AudioSignalControl(process.env.DATA_DIR || './config', process.env.AUDIO_SIGNAL_ROON_OUTPUT_ID)
+    : null;
+  const listAudioSignalOutputs = () => roonClient?.getAudioSignalOutputs() ?? [];
+  app.use('/api/admin/audio-signal', createAudioSignalAdminRouter(audioSignalControl, listAudioSignalOutputs));
   if (audioSignalToken && audioSignalControl) {
-    const outputId = process.env.AUDIO_SIGNAL_ROON_OUTPUT_ID;
     const externalZoneId = process.env.AUDIO_SIGNAL_EXTERNAL_ZONE_ID;
     app.use('/api/experimental/audio-signal', createAudioSignalRouter({
       token: audioSignalToken,
       control: audioSignalControl,
-      resolveZone: () => {
+      resolveZone: (outputId) => {
         if (roonClient && outputId) return roonClient.getPlayingZoneForOutput(outputId);
         if (externalZoneId && externalSourceManager.getNowPlaying(externalZoneId)?.state === 'playing') {
           return externalZoneId;
         }
         return null;
       },
-      listOutputs: () => roonClient?.getAudioSignalOutputs() ?? [],
+      listOutputs: listAudioSignalOutputs,
       forward: (zoneId, signal) => wsManager.publishAudioSignal(zoneId, signal),
     }));
   }
