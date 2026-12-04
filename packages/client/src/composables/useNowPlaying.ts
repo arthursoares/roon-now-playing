@@ -20,7 +20,8 @@ export function useNowPlaying(nowPlaying: () => NowPlaying | null) {
     return Math.min((interpolatedSeek.value / duration.value) * 100, 100);
   });
 
-  const currentTimeFormatted = computed(() => formatTime(interpolatedSeek.value));
+  const wholeSeconds = computed(() => Math.floor(interpolatedSeek.value));
+  const currentTimeFormatted = computed(() => formatTime(wholeSeconds.value));
   const durationFormatted = computed(() => formatTime(duration.value));
 
   const artworkUrl = computed(() => {

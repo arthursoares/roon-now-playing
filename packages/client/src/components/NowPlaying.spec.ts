@@ -31,6 +31,7 @@ describe('NowPlaying tap controls', () => {
     layout?: LayoutType;
     nowPlaying?: NowPlayingType | null;
     signal?: AudioSignalFrame | null;
+    beforeUpdate?: (component: string | undefined) => void;
   } = {}): HTMLElement {
     app = createApp(defineComponent({
       setup() {
@@ -49,9 +50,61 @@ describe('NowPlaying tap controls', () => {
         });
       },
     }));
+    if (options.beforeUpdate) {
+      app.mixin({
+        beforeUpdate() {
+          options.beforeUpdate?.(this.$options.name ?? this.$options.__name);
+        },
+      });
+    }
     app.mount(host);
     return host.querySelector<HTMLElement>('.now-playing')!;
   }
+
+  it.each([
+    ['basic', 'BasicLayout', true],
+    ['detailed', 'DetailedLayout', true],
+    ['minimal', 'MinimalLayout', false],
+  ] as const)('updates the %s fill without rerendering its layout between seconds', async (layout, layoutName, showsTime) => {
+    const beforeUpdate = vi.fn();
+    mount({
+      layout,
+      beforeUpdate,
+      nowPlaying: {
+        zone_id: 'zone',
+        state: 'playing',
+        track: {
+          title: 'Test track',
+          artist: 'Test artist',
+          album: 'Test album',
+          duration_seconds: 100,
+          artwork_key: null,
+        },
+        seek_position: 5,
+      },
+    });
+    const fill = host.querySelector<HTMLElement>('.progress-fill')!;
+    const readScale = () => Number(fill.style.transform.slice(7, -1));
+    const time = host.querySelector('.time-display span');
+
+    expect(readScale()).toBeCloseTo(0.05);
+    expect(time?.textContent).toBe(showsTime ? '0:05' : undefined);
+    for (let tick = 1; tick <= 9; tick++) {
+      vi.advanceTimersByTime(100);
+      await nextTick();
+      expect(readScale()).toBeCloseTo(0.05 + tick / 1000);
+    }
+    expect(time?.textContent).toBe(showsTime ? '0:05' : undefined);
+    expect(beforeUpdate).not.toHaveBeenCalledWith('NowPlaying');
+    expect(beforeUpdate).not.toHaveBeenCalledWith(layoutName);
+
+    vi.advanceTimersByTime(100);
+    await nextTick();
+    expect(readScale()).toBeCloseTo(0.06);
+    expect(time?.textContent).toBe(showsTime ? '0:06' : undefined);
+    expect(beforeUpdate).not.toHaveBeenCalledWith('NowPlaying');
+    expect(beforeUpdate.mock.calls.filter(([name]) => name === layoutName)).toHaveLength(layout === 'basic' ? 1 : 0);
+  });
 
   it('emits one layout action after the double-click window for a single click', () => {
     const display = mount();

@@ -2,15 +2,14 @@
 import { computed } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import ProgressBar from '../components/ProgressBar.vue';
+import type { PlaybackProgress } from '../utils/progress';
 import { useColorExtraction } from '../composables/useColorExtraction';
 
 const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -88,10 +87,10 @@ const secondaryTextColor = computed(() => {
 
         <!-- Progress Bar -->
         <div v-if="track" class="progress-section">
-          <ProgressBar :progress="progress" :current-time="currentTime" :duration="duration" />
+          <ProgressBar :playback="playback" />
           <div class="time-display">
-            <span>{{ currentTime }}</span>
-            <span>{{ duration }}</span>
+            <span>{{ playback.elapsed.value }}</span>
+            <span>{{ playback.duration.value }}</span>
           </div>
         </div>
       </div>

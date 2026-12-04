@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import ProgressBar from '../components/ProgressBar.vue';
+import type { PlaybackProgress } from '../utils/progress';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import SignalPreview from '../components/SignalPreview.vue';
 import { useColorExtraction } from '../composables/useColorExtraction';
@@ -12,9 +13,7 @@ const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -66,9 +65,7 @@ const usesDynamicBackground = computed(() =>
 
       <div v-if="track" class="progress-container">
         <ProgressBar
-          :progress="progress"
-          :current-time="currentTime"
-          :duration="duration"
+          :playback="playback"
           :show-time="true"
         />
       </div>
@@ -116,9 +113,7 @@ const usesDynamicBackground = computed(() =>
 
       <div v-if="track" class="progress-container">
         <ProgressBar
-          :progress="progress"
-          :current-time="currentTime"
-          :duration="duration"
+          :playback="playback"
           :show-time="true"
         />
       </div>

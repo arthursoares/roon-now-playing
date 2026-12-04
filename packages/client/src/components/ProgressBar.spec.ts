@@ -19,12 +19,9 @@ describe('ProgressBar', () => {
 
   function mount(progress: number) {
     const value = ref(progress);
+    const playback = { percent: value, elapsed: ref('0:42'), duration: ref('3:57') };
     app = createApp(defineComponent({
-      setup: () => () => h(ProgressBar, {
-        progress: value.value,
-        currentTime: '0:42',
-        duration: '3:57',
-      }),
+      setup: () => () => h(ProgressBar, { playback }),
     }));
     app.mount(host);
     return { value, fill: host.querySelector<HTMLElement>('.progress-fill')! };

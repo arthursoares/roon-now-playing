@@ -2,6 +2,7 @@
 import { computed, onUnmounted, watch } from 'vue';
 import type { Zone, NowPlaying as NowPlayingType, LayoutType, BackgroundType, RecentAlbum } from '@roon-screen-cover/shared';
 import { useNowPlaying } from '../composables/useNowPlaying';
+import type { PlaybackProgress } from '../utils/progress';
 import MinimalLayout from '../layouts/MinimalLayout.vue';
 import DetailedLayout from '../layouts/DetailedLayout.vue';
 import FullscreenLayout from '../layouts/FullscreenLayout.vue';
@@ -49,6 +50,13 @@ const {
   durationFormatted,
   artworkUrl,
 } = useNowPlaying(() => props.nowPlaying);
+
+// Pass refs without reading them here: the fill and timestamps update independently.
+const playback: PlaybackProgress = {
+  percent: progress,
+  elapsed: currentTimeFormatted,
+  duration: durationFormatted,
+};
 
 const layoutComponent = computed(() => {
   switch (props.layout) {
@@ -112,17 +120,14 @@ onUnmounted(clearPendingClick);
       :track="track"
       :state="state"
       :is-playing="isPlaying"
-      :progress="progress"
-      :current-time="currentTimeFormatted"
-      :duration="durationFormatted"
       :artwork-url="artworkUrl"
       :zone-name="zone.display_name"
       :background="background"
       v-bind="layout === 'album-wall' || layout === 'album-gallery'
-        ? { albumHistory, galleryOnly: layout === 'album-gallery' }
+        ? { playback, albumHistory, galleryOnly: layout === 'album-gallery' }
         : layout === 'vu' || layout === 'spectrum'
-          ? { kind: layout }
-        : {}"
+          ? { playback, kind: layout }
+          : layout === 'cover' || layout === 'fullscreen' ? {} : { playback }"
     />
   </div>
 </template>
