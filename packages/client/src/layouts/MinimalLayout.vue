@@ -4,15 +4,14 @@ import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/sh
 import DynamicBackground from '../components/DynamicBackground.vue';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { isDynamicBackground } from '../utils/backgrounds';
-import { getProgressTransform } from '../utils/progress';
+import ProgressFill from '../components/ProgressFill.vue';
+import type { PlaybackProgress } from '../utils/progress';
 
 const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -63,7 +62,7 @@ const backgroundBindings = computed(() => usesDynamicBackground.value
       </div>
 
       <div class="progress-line">
-        <div class="progress-fill" :style="{ transform: getProgressTransform(progress) }"></div>
+        <ProgressFill :percent="playback.percent" />
       </div>
     </div>
   </component>
@@ -177,12 +176,7 @@ const backgroundBindings = computed(() => usesDynamicBackground.value
 }
 
 .progress-fill {
-  width: 100%;
-  height: 100%;
   background: rgba(255, 255, 255, 0.9);
-  transform-origin: left center;
-  transition: transform 0.1s linear;
-  will-change: transform;
 }
 
 /* Container Query Typography Scaling */

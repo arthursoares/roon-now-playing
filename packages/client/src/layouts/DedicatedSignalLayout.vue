@@ -5,6 +5,7 @@ import DedicatedSpectrum from '../components/DedicatedSpectrum.vue';
 import DedicatedVu from '../components/DedicatedVu.vue';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import ProgressBar from '../components/ProgressBar.vue';
+import type { PlaybackProgress } from '../utils/progress';
 import { AUDIO_SIGNAL_CONTEXT, formatAudioSignalOutput } from '../components/audioSignal';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { useColorExtraction } from '../composables/useColorExtraction';
@@ -15,9 +16,7 @@ const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -132,9 +131,7 @@ const fallbackStatus = computed(() => {
 
         <div class="strip-progress">
           <ProgressBar
-            :progress="progress"
-            :current-time="currentTime"
-            :duration="duration"
+            :playback="playback"
             show-time
           />
         </div>

@@ -81,10 +81,12 @@ for (const scenario of progressScenarios) {
         width: parseFloat(style.width),
         trackWidth: parseFloat(getComputedStyle(element.parentElement!).width),
         originX: parseFloat(style.transformOrigin),
+        backgroundColor: style.backgroundColor,
       };
     });
     expect(geometry.width).toBeCloseTo(geometry.trackWidth, 0);
     expect(geometry.originX).toBe(0);
+    expect(geometry.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
     await page.screenshot({ path: testInfo.outputPath(`${scenario.name}-progress.png`), fullPage: true });
   });
 }
@@ -92,6 +94,7 @@ for (const scenario of progressScenarios) {
 test('progress follows pause, seek, resume, and track updates', async ({ page }) => {
   const socket = await openPlayingLayout(page, 'basic');
   const fill = page.locator('.basic-layout .progress-fill');
+  const time = page.locator('.basic-layout .time-display span').first();
 
   socket.send(JSON.stringify({
     type: 'now_playing', zone_id: 'fixture', state: 'paused', seek_position: 60,
@@ -101,6 +104,7 @@ test('progress follows pause, seek, resume, and track updates', async ({ page })
     },
   }));
   await expect(fill).toHaveCSS('transform', 'matrix(0.6, 0, 0, 1, 0, 0)');
+  await expect(time).toHaveText('1:00');
   await page.waitForTimeout(250);
   await expect(fill).toHaveCSS('transform', 'matrix(0.6, 0, 0, 1, 0, 0)');
 
@@ -112,6 +116,7 @@ test('progress follows pause, seek, resume, and track updates', async ({ page })
     },
   }));
   await expect(fill).toHaveCSS('transform', 'matrix(0.1, 0, 0, 1, 0, 0)');
+  await expect(time).toHaveText('0:10');
 
   socket.send(JSON.stringify({
     type: 'now_playing', zone_id: 'fixture', state: 'playing', seek_position: 10,
@@ -133,4 +138,32 @@ test('progress follows pause, seek, resume, and track updates', async ({ page })
     },
   }));
   await expect(fill).toHaveCSS('transform', 'matrix(0.05, 0, 0, 1, 0, 0)');
+});
+
+test('progress covers start, end, and unknown duration', async ({ page }) => {
+  const socket = await openPlayingLayout(page, 'basic');
+  const fill = page.locator('.basic-layout .progress-fill');
+  const time = page.locator('.basic-layout .time-display span');
+
+  function update(seek: number, duration: number) {
+    socket.send(JSON.stringify({
+      type: 'now_playing', zone_id: 'fixture', state: 'paused', seek_position: seek,
+      track: {
+        title: '15 Step', artist: 'Radiohead', album: 'In Rainbows',
+        duration_seconds: duration, artwork_key: null,
+      },
+    }));
+  }
+
+  update(0, 100);
+  await expect(fill).toHaveCSS('transform', 'matrix(0, 0, 0, 1, 0, 0)');
+  await expect(time).toHaveText(['0:00', '1:40']);
+
+  update(100, 100);
+  await expect(fill).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(time).toHaveText(['1:40', '1:40']);
+
+  update(25, 0);
+  await expect(fill).toHaveCSS('transform', 'matrix(0, 0, 0, 1, 0, 0)');
+  await expect(time).toHaveText(['0:25', '0:00']);
 });
