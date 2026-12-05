@@ -3,15 +3,14 @@ import { computed, ref, watch } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import { useFacts } from '../composables/useFacts';
 import FactSources from '../components/FactSources.vue';
-import { getProgressTransform } from '../utils/progress';
+import ProgressFill from '../components/ProgressFill.vue';
+import type { PlaybackProgress } from '../utils/progress';
 
 const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -109,11 +108,11 @@ watch(
             <span class="np-artist">{{ track.artist }}</span>
           </div>
           <div class="progress-line">
-            <div class="progress-fill" :style="{ transform: getProgressTransform(progress) }" />
+            <ProgressFill :percent="playback.percent" />
           </div>
           <div class="np-meta">
             <span class="zone-name">{{ zoneName }}</span>
-            <span class="time-info">{{ currentTime }} / {{ duration }}</span>
+            <span class="time-info">{{ playback.elapsed.value }} / {{ playback.duration.value }}</span>
           </div>
         </div>
       </div>
@@ -315,12 +314,7 @@ watch(
 }
 
 .progress-fill {
-  width: 100%;
-  height: 100%;
   background: rgba(255, 255, 255, 0.92);
-  transform-origin: left center;
-  transition: transform 0.1s linear;
-  will-change: transform;
 }
 
 .np-meta {

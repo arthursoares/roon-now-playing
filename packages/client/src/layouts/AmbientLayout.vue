@@ -5,6 +5,7 @@ import { useColorExtraction } from '../composables/useColorExtraction';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { isDynamicBackground } from '../utils/backgrounds';
 import ProgressBar from '../components/ProgressBar.vue';
+import type { PlaybackProgress } from '../utils/progress';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import SignalPreview from '../components/SignalPreview.vue';
 
@@ -12,9 +13,7 @@ const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -143,9 +142,7 @@ const ambientStyle = computed(() => {
           <!-- Progress bar -->
           <div v-if="track" class="progress-container">
             <ProgressBar
-              :progress="progress"
-              :current-time="currentTime"
-              :duration="duration"
+              :playback="playback"
               :show-time="true"
             />
           </div>
@@ -216,9 +213,7 @@ const ambientStyle = computed(() => {
           <!-- Progress bar -->
           <div v-if="track" class="progress-container">
             <ProgressBar
-              :progress="progress"
-              :current-time="currentTime"
-              :duration="duration"
+              :playback="playback"
               :show-time="true"
             />
           </div>

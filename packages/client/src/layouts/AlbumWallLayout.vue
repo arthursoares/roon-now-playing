@@ -9,6 +9,7 @@ import type {
 import { ALBUM_HISTORY_LIMIT, getAlbumId } from '@roon-screen-cover/shared';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import ProgressBar from '../components/ProgressBar.vue';
+import type { PlaybackProgress } from '../utils/progress';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { isDynamicBackground } from '../utils/backgrounds';
@@ -18,9 +19,7 @@ const props = withDefaults(defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -253,9 +252,7 @@ function markArtworkFailed(album: RecentAlbum): void {
             <p class="album" :title="track.album">{{ track.album }}</p>
             <ProgressBar
               class="progress"
-              :progress="progress"
-              :current-time="currentTime"
-              :duration="duration"
+              :playback="playback"
               :show-time="true"
             />
           </template>
