@@ -6,6 +6,7 @@ import { EventEmitter } from 'events';
 import fs from 'fs';
 import path from 'path';
 import type { Zone, NowPlaying, Track, PlaybackState, QueueTrack, PreviousTrack } from '@roon-screen-cover/shared';
+import type { RoonLibraryTarget } from './roonLibrary.js';
 import { logger } from './logger.js';
 
 const DATA_DIR = process.env.DATA_DIR || './config';
@@ -19,6 +20,7 @@ interface RoonCore {
     RoonApiTransport?: RoonApiTransport;
     RoonApiImage?: RoonApiImage;
   };
+  moo?: { transport?: { host?: unknown } };
 }
 
 interface RoonNowPlaying {
@@ -212,6 +214,32 @@ export class RoonClient extends EventEmitter {
       }
     }
     return null;
+  }
+
+  /** Private read target; do not serialize Core identity to display clients. */
+  getLibraryTarget(zoneId: string): RoonLibraryTarget | null {
+    const core = this.core;
+    const zone = this.zones.get(zoneId);
+    const host = core?.moo?.transport?.host;
+    if (!core?.core_id || typeof host !== 'string' || !host.trim() || !zone || zone.state === 'stopped') {
+      return null;
+    }
+
+    const track = this.mapToTrack(zone.now_playing);
+    const lines = zone.now_playing?.three_line;
+    if (!track || !lines?.line1?.trim() || !lines.line3?.trim()) return null;
+
+    const queueItemId = this.queueSubscriptions.get(zoneId)?.items?.[0]?.queue_item_id;
+    return {
+      host,
+      coreId: core.core_id,
+      connectionGeneration: this.connectionGeneration,
+      zoneId,
+      track,
+      ...(typeof queueItemId === 'number' && Number.isSafeInteger(queueItemId) && queueItemId >= 0
+        ? { queueItemId }
+        : {}),
+    };
   }
 
   subscribeQueue(zoneId: string, listener: QueueListener): () => void {

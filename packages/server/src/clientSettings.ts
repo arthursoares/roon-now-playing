@@ -7,9 +7,10 @@ const DATA_DIR = process.env.DATA_DIR || './config';
 const DEFAULT_FILE = path.join(DATA_DIR, 'client-settings.json');
 
 export type ClientSettings = PersistedClientSettings;
+type ResolvedClientSettings = ClientSettings & { showRatingMetadata: boolean };
 
 export class ClientSettingsStore {
-  private settings: Map<string, ClientSettings> = new Map();
+  private settings: Map<string, ResolvedClientSettings> = new Map();
   private filePath: string;
 
   constructor(filePath?: string) {
@@ -32,6 +33,7 @@ export class ClientSettingsStore {
             artworkScaleOverride: settings.artworkScaleOverride ?? null,
             enabledLayouts: settings.enabledLayouts ?? null,
             lockInteractions: settings.lockInteractions ?? false,
+            showRatingMetadata: settings.showRatingMetadata ?? true,
           }])
         );
         logger.info(`Loaded ${this.settings.size} client settings from ${this.filePath}`);
@@ -52,12 +54,12 @@ export class ClientSettingsStore {
     }
   }
 
-  get(deviceId: string): ClientSettings | null {
+  get(deviceId: string): ResolvedClientSettings | null {
     return this.settings.get(deviceId) || null;
   }
 
   set(deviceId: string, settings: ClientSettings): void {
-    this.settings.set(deviceId, settings);
+    this.settings.set(deviceId, { ...settings, showRatingMetadata: settings.showRatingMetadata ?? true });
     this.save();
   }
 

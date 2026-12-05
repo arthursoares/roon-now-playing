@@ -56,7 +56,7 @@ export function createAdminRouter(wsManager: WebSocketManager): Router {
   // Push settings to client
   router.post('/clients/:clientId/push', (req, res) => {
     const { clientId } = req.params;
-    const { layout, font, background, zoneId, fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions } = req.body as {
+    const { layout, font, background, zoneId, fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions, showRatingMetadata } = req.body as {
       layout?: LayoutType;
       font?: FontType;
       background?: BackgroundType;
@@ -65,6 +65,7 @@ export function createAdminRouter(wsManager: WebSocketManager): Router {
       artworkScaleOverride?: number | null;
       enabledLayouts?: LayoutType[] | null;
       lockInteractions?: boolean;
+      showRatingMetadata?: boolean;
     };
 
     // Validate layout
@@ -122,15 +123,20 @@ export function createAdminRouter(wsManager: WebSocketManager): Router {
     }
 
     // Check if any settings provided
-    if (layout === undefined && font === undefined && background === undefined && zoneId === undefined && fontScaleOverride === undefined && artworkScaleOverride === undefined && enabledLayouts === undefined && lockInteractions === undefined) {
+    if (showRatingMetadata !== undefined && typeof showRatingMetadata !== 'boolean') {
+      res.status(400).json({ error: 'showRatingMetadata must be a boolean' });
+      return;
+    }
+
+    if (layout === undefined && font === undefined && background === undefined && zoneId === undefined && fontScaleOverride === undefined && artworkScaleOverride === undefined && enabledLayouts === undefined && lockInteractions === undefined && showRatingMetadata === undefined) {
       res.status(400).json({ error: 'At least one setting is required' });
       return;
     }
 
-    const success = wsManager.pushSettingsToClient(clientId, { layout, font, background, zoneId, fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions });
+    const success = wsManager.pushSettingsToClient(clientId, { layout, font, background, zoneId, fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions, showRatingMetadata });
     if (success) {
       logger.info(
-        `Pushed settings to ${clientId}: layout=${layout}, font=${font}, background=${background}, zoneId=${zoneId}, fontScaleOverride=${fontScaleOverride}, artworkScaleOverride=${artworkScaleOverride}, enabledLayouts=${enabledLayouts}, lockInteractions=${lockInteractions}`
+        `Pushed settings to ${clientId}: layout=${layout}, font=${font}, background=${background}, zoneId=${zoneId}, fontScaleOverride=${fontScaleOverride}, artworkScaleOverride=${artworkScaleOverride}, enabledLayouts=${enabledLayouts}, lockInteractions=${lockInteractions}, showRatingMetadata=${showRatingMetadata}`
       );
       res.json({ success: true });
     } else {

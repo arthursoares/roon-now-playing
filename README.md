@@ -547,6 +547,13 @@ means an empty queue. Previous is the last track the server observed before a
 track change, not Roon profile history. Neither field is required from external
 playback sources.
 
+The bundled Roon library reader supplies album ratings, album favorites, and
+track favorites when the current Core and profile expose them. No separate
+install is needed. Layouts receive them as `PLAYBACK_CONTEXT.library`; missing
+values are `null`. **Ratings and favorites** in screen configuration turns all
+three off for one screen; it defaults to on. These reads use the same local
+network access model as playback and never change anything in Roon.
+
 ### Visual testing & approval matrix
 
 UI work is reviewed against screenshots, not just code. The **approved review
