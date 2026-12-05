@@ -147,6 +147,7 @@ watch(
     :artwork-url="artworkUrl"
     :palette="palette"
     :vibrant-gradient="vibrantGradient"
+    :style="backgroundStyle"
     class="facts-columns-layout"
   >
     <div class="safe-zone">

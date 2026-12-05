@@ -8,7 +8,6 @@ import {
   LAYOUTS,
   FONTS,
   FONT_CONFIG,
-  BACKGROUNDS,
   BACKGROUND_CONFIG,
   LLM_PROVIDERS,
   LLM_MODELS,
@@ -33,6 +32,7 @@ import {
   type CodexCapabilities,
   type DisplaySettings,
 } from '@roon-screen-cover/shared';
+import { getBackgroundOptions, getBackgroundHint, getBackgroundDisplayName, getEffectiveBackground, getLayoutDisplayName, LAYOUT_DESCRIPTIONS } from '../utils/layoutOptions';
 
 const { state: wsState } = useWebSocket({ isAdmin: true });
 
@@ -308,17 +308,23 @@ async function pushSetting(
   }
 }
 
-function getLayoutDisplayName(layout: LayoutType): string {
-  if (layout === 'vu') return 'VU';
-  return layout.charAt(0).toUpperCase() + layout.slice(1).replace(/-/g, ' ');
-}
-
 function getFontDisplayName(font: FontType): string {
   return FONT_CONFIG[font]?.displayName || font;
 }
 
-function getBackgroundDisplayName(background: BackgroundType): string {
-  return BACKGROUND_CONFIG[background]?.displayName || background;
+function effectiveBackground(client: ClientMetadata): BackgroundType {
+  return getEffectiveBackground(client.layout, client.background);
+}
+function backgroundOptions(client: ClientMetadata, category: string): BackgroundType[] {
+  return getBackgroundOptions(client.layout).filter(bg => BACKGROUND_CONFIG[bg].category === category);
+}
+function backgroundGroups(client: ClientMetadata): { label: string; options: BackgroundType[] }[] {
+  return [
+    { label: 'Basic', options: backgroundOptions(client, 'basic') },
+    { label: 'Gradients', options: backgroundOptions(client, 'gradient') },
+    { label: 'Artwork', options: backgroundOptions(client, 'artwork') },
+    { label: 'Textured', options: backgroundOptions(client, 'textured') },
+  ].filter(group => group.options.length > 0);
 }
 
 // Per-screen override helpers
@@ -1071,17 +1077,19 @@ onUnmounted(() => {
               </div>
 
               <div class="setting-group">
-                <label class="setting-label">Layout</label>
+                <label class="setting-label" :for="`layout-${client.clientId}`">Layout</label>
                 <select
+                  :id="`layout-${client.clientId}`"
                   :value="client.layout"
                   :disabled="pushing[client.clientId]"
                   class="setting-select"
                   @change="(e) => pushSetting(client.clientId, { layout: (e.target as HTMLSelectElement).value as LayoutType })"
                 >
-                  <option v-for="l in LAYOUTS" :key="l" :value="l">
+                  <option v-for="l in LAYOUTS" :key="l" :value="l" :title="LAYOUT_DESCRIPTIONS[l]">
                     {{ getLayoutDisplayName(l) }}
                   </option>
                 </select>
+                <p class="field-hint">{{ LAYOUT_DESCRIPTIONS[client.layout] }}</p>
               </div>
 
               <div class="setting-group">
@@ -1099,34 +1107,30 @@ onUnmounted(() => {
               </div>
 
               <div class="setting-group">
-                <label class="setting-label">Background</label>
+                <label v-if="getBackgroundOptions(client.layout).length" class="setting-label" :for="`background-${client.clientId}`">Background</label>
+                <span v-else class="setting-label">Background</span>
                 <select
+                  v-if="getBackgroundOptions(client.layout).length"
+                  :id="`background-${client.clientId}`"
                   :value="client.background"
                   :disabled="pushing[client.clientId]"
                   class="setting-select"
                   @change="(e) => pushSetting(client.clientId, { background: (e.target as HTMLSelectElement).value as BackgroundType })"
                 >
-                  <optgroup label="Basic">
-                    <option v-for="b in BACKGROUNDS.filter(bg => BACKGROUND_CONFIG[bg].category === 'basic')" :key="b" :value="b">
-                      {{ getBackgroundDisplayName(b) }}
-                    </option>
-                  </optgroup>
-                  <optgroup label="Gradients">
-                    <option v-for="b in BACKGROUNDS.filter(bg => BACKGROUND_CONFIG[bg].category === 'gradient')" :key="b" :value="b">
-                      {{ getBackgroundDisplayName(b) }}
-                    </option>
-                  </optgroup>
-                  <optgroup label="Artwork">
-                    <option v-for="b in BACKGROUNDS.filter(bg => BACKGROUND_CONFIG[bg].category === 'artwork')" :key="b" :value="b">
-                      {{ getBackgroundDisplayName(b) }}
-                    </option>
-                  </optgroup>
-                  <optgroup label="Textured">
-                    <option v-for="b in BACKGROUNDS.filter(bg => BACKGROUND_CONFIG[bg].category === 'textured')" :key="b" :value="b">
-                      {{ getBackgroundDisplayName(b) }}
+                  <option
+                    v-if="effectiveBackground(client) !== client.background"
+                    :value="client.background"
+                    disabled
+                  >
+                    {{ getBackgroundDisplayName(client.layout, effectiveBackground(client)) }} (fallback)
+                  </option>
+                  <optgroup v-for="group in backgroundGroups(client)" :key="group.label" :label="group.label">
+                    <option v-for="b in group.options" :key="b" :value="b">
+                      {{ getBackgroundDisplayName(client.layout, b) }}
                     </option>
                   </optgroup>
                 </select>
+                <p class="field-hint">{{ getBackgroundHint(client.layout, client.background) }}</p>
               </div>
             </div>
 

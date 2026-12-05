@@ -4,6 +4,7 @@ import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/sh
 import ProgressBar from '../components/ProgressBar.vue';
 import type { PlaybackProgress } from '../utils/progress';
 import { useColorExtraction } from '../composables/useColorExtraction';
+import { getEffectiveBackground } from '../utils/layoutOptions';
 
 const props = defineProps<{
   track: Track | null;
@@ -19,8 +20,9 @@ const artworkUrlRef = computed(() => props.artworkUrl);
 const { colors } = useColorExtraction(artworkUrlRef);
 
 // Only support basic backgrounds for legacy compatibility
+const effectiveBackground = computed(() => getEffectiveBackground('basic', props.background));
 const backgroundColor = computed(() => {
-  switch (props.background) {
+  switch (effectiveBackground.value) {
     case 'white':
       return '#ffffff';
     case 'dominant':
@@ -32,14 +34,14 @@ const backgroundColor = computed(() => {
 });
 
 const textColor = computed(() => {
-  if (props.background === 'white') return '#000000';
-  if (props.background === 'dominant' && colors.value.mode === 'light') return '#000000';
+  if (effectiveBackground.value === 'white') return '#000000';
+  if (effectiveBackground.value === 'dominant' && colors.value.mode === 'light') return '#000000';
   return '#ffffff';
 });
 
 const secondaryTextColor = computed(() => {
-  if (props.background === 'white') return 'rgba(0, 0, 0, 0.7)';
-  if (props.background === 'dominant' && colors.value.mode === 'light') return 'rgba(0, 0, 0, 0.7)';
+  if (effectiveBackground.value === 'white') return 'rgba(0, 0, 0, 0.7)';
+  if (effectiveBackground.value === 'dominant' && colors.value.mode === 'light') return 'rgba(0, 0, 0, 0.7)';
   return 'rgba(255, 255, 255, 0.7)';
 });
 </script>
