@@ -2,6 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import ProgressBar from '../components/ProgressBar.vue';
+import type { PlaybackProgress } from '../utils/progress';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import SignalPreview from '../components/SignalPreview.vue';
 import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
@@ -15,9 +16,7 @@ const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -36,11 +35,19 @@ const artworkImageRef = ref<HTMLImageElement | null>(null);
 const albumRatingStyle = ref<Record<string, string>>({});
 let artworkResizeObserver: ResizeObserver | null = null;
 
+// Assign only real changes so measuring never schedules an extra layout render.
+function setAlbumRatingStyle(next: Record<string, string>) {
+  const current = albumRatingStyle.value;
+  const keys = Object.keys(next);
+  if (keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key])) return;
+  albumRatingStyle.value = next;
+}
+
 function updateAlbumRatingPosition() {
   const image = artworkImageRef.value;
   const container = image?.parentElement;
   if (!image || !container || !image.naturalWidth || !image.naturalHeight) {
-    albumRatingStyle.value = {};
+    setAlbumRatingStyle({});
     return;
   }
 
@@ -56,11 +63,11 @@ function updateAlbumRatingPosition() {
   );
   const paintedWidth = image.naturalWidth * scale;
   const paintedHeight = image.naturalHeight * scale;
-  albumRatingStyle.value = {
+  setAlbumRatingStyle({
     left: `${imageRect.left - containerRect.left + (imageRect.width - paintedWidth) / 2}px`,
     top: `${imageRect.top - containerRect.top + (imageRect.height - paintedHeight) / 2 + paintedHeight + 8}px`,
     width: `${paintedWidth}px`,
-  };
+  });
 }
 
 watch(
@@ -71,7 +78,7 @@ watch(
     artworkResizeObserver = null;
     const image = artworkImageRef.value;
     if (!image) {
-      albumRatingStyle.value = {};
+      setAlbumRatingStyle({});
       return;
     }
 
@@ -131,9 +138,7 @@ onUnmounted(() => {
 
       <div v-if="track" class="progress-container">
         <ProgressBar
-          :progress="progress"
-          :current-time="currentTime"
-          :duration="duration"
+          :playback="playback"
           :show-time="true"
         />
         <UpNext class="up-next-preview" show-artist />
@@ -185,9 +190,7 @@ onUnmounted(() => {
 
       <div v-if="track" class="progress-container">
         <ProgressBar
-          :progress="progress"
-          :current-time="currentTime"
-          :duration="duration"
+          :playback="playback"
           :show-time="true"
         />
         <UpNext class="up-next-preview" show-artist />

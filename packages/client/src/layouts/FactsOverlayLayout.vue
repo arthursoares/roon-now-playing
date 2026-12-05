@@ -6,15 +6,14 @@ import FactSources from '../components/FactSources.vue';
 import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
 import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
 import UpNext from '../components/UpNext.vue';
-import { getProgressTransform } from '../utils/progress';
+import ProgressFill from '../components/ProgressFill.vue';
+import type { PlaybackProgress } from '../utils/progress';
 
 const props = defineProps<{
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
-  progress: number;
-  currentTime: string;
-  duration: string;
+  playback: PlaybackProgress;
   artworkUrl: string | null;
   zoneName: string;
   background: BackgroundType;
@@ -114,7 +113,7 @@ watch(
 
         <!-- Progress line -->
         <div v-if="track" class="progress-line">
-          <div class="progress-fill" :style="{ transform: getProgressTransform(progress) }" />
+          <ProgressFill :percent="playback.percent" />
         </div>
       </div>
     </div>
@@ -338,12 +337,7 @@ watch(
 }
 
 .progress-fill {
-  width: 100%;
-  height: 100%;
   background: rgba(255, 255, 255, 0.9);
-  transform-origin: left center;
-  transition: transform 0.1s linear;
-  will-change: transform;
 }
 
 @media (max-width: 899px) {

@@ -11,9 +11,6 @@ const props = defineProps<{
     track: Track | null;
     state: PlaybackState;
     isPlaying: boolean;
-    progress: number;
-    currentTime: string;
-    duration: string;
     artworkUrl: string | null;
     zoneName: string;
     background: BackgroundType;
