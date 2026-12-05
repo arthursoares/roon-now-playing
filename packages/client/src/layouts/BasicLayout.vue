@@ -2,6 +2,9 @@
 import { computed } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import ProgressBar from '../components/ProgressBar.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import type { PlaybackProgress } from '../utils/progress';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { getEffectiveBackground } from '../utils/layoutOptions';
@@ -73,14 +76,16 @@ const secondaryTextColor = computed(() => {
             </svg>
           </div>
         </div>
+        <AlbumRatingMetadata />
       </div>
 
       <!-- Track Info -->
       <div class="info">
         <div v-if="track" class="track-info">
-          <h1 class="title">{{ track.title }}</h1>
+          <h1 class="title">{{ track.title }}<TrackFavoriteIcon /></h1>
           <p class="artist">{{ track.artist }}</p>
           <p class="album">{{ track.album }}</p>
+          <UpNext />
         </div>
         <div v-else class="no-playback">
           <p>No playback</p>
@@ -254,6 +259,12 @@ const secondaryTextColor = computed(() => {
   white-space: nowrap;
 }
 
+/* Basic only defines --text-secondary; keep the queue label legible on the
+   white and light-dominant backgrounds instead of the white fallback. */
+.track-info :deep(.up-next-label) {
+  color: var(--text-secondary);
+}
+
 .no-playback {
   font-size: calc(var(--text-lg) * var(--font-scale, 1));
   opacity: 0.6;
@@ -291,6 +302,28 @@ const secondaryTextColor = computed(() => {
   font-size: calc(var(--text-sm) * var(--font-scale, 1));
   color: var(--text-secondary);
   margin-top: 0.5rem;
+}
+
+/* Portrait: center "UP NEXT" and the title as one compact group. Uses
+   block/inline-block rather than flex so older browsers center it too. */
+@media (orientation: portrait) {
+  .track-info :deep(.up-next) {
+    display: block;
+    text-align: center;
+  }
+
+  .track-info :deep(.up-next-label),
+  .track-info :deep(.up-next-item) {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .track-info :deep(.up-next-item) {
+    max-width: 70%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 /* Landscape orientation */

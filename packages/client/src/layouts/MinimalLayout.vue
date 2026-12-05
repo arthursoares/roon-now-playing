@@ -2,6 +2,9 @@
 import { computed } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import DynamicBackground from '../components/DynamicBackground.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { isDynamicBackground } from '../utils/backgrounds';
 import ProgressFill from '../components/ProgressFill.vue';
@@ -54,8 +57,13 @@ const backgroundBindings = computed(() => usesDynamicBackground.value
 
     <div class="overlay">
       <div v-if="track" class="track-info">
-        <h1 class="title">{{ track.title }}</h1>
+        <h1 class="title">{{ track.title }}<TrackFavoriteIcon /></h1>
         <p class="artist">{{ track.artist }}</p>
+        <div class="album-details">
+          <p class="album">{{ track.album }}</p>
+          <AlbumRatingMetadata />
+        </div>
+        <UpNext class="up-next-preview" />
       </div>
       <div v-else class="no-playback">
         <p>No playback</p>
@@ -155,6 +163,43 @@ const backgroundBindings = computed(() => usesDynamicBackground.value
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.album-details {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: fit-content;
+  max-width: min(100%, 32rem);
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.album {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--text-base) * var(--font-scale, 1));
+}
+
+/* Size comes from the shared rating component; only lay it out here. */
+.album-details :deep(.album-rating-metadata) {
+  flex: 0 0 auto;
+  gap: 0.6em;
+  margin-top: 0;
+}
+
+/* Full-bleed artwork: pin the queue to this layout's white palette and
+   reuse the artist line's shadow so it stays readable over bright covers. */
+.track-info :deep(.up-next-preview) {
+  --text-color: #fff;
+  --text-secondary: rgba(255, 255, 255, 0.8);
+  --text-tertiary: rgba(255, 255, 255, 0.7);
+  margin-top: 0.45rem;
+  font-size: calc(var(--text-sm) * var(--font-scale, 1));
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 .no-playback {

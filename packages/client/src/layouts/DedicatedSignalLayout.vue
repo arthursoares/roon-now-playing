@@ -5,6 +5,9 @@ import DedicatedSpectrum from '../components/DedicatedSpectrum.vue';
 import DedicatedVu from '../components/DedicatedVu.vue';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import ProgressBar from '../components/ProgressBar.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import type { PlaybackProgress } from '../utils/progress';
 import { AUDIO_SIGNAL_CONTEXT, formatAudioSignalOutput } from '../components/audioSignal';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
@@ -110,18 +113,22 @@ const fallbackStatus = computed(() => {
       </main>
 
       <footer class="instrument-strip" aria-label="Now playing">
-        <img
-          v-if="artworkUrl"
-          class="artwork strip-artwork"
-          :src="artworkUrl"
-          :alt="track?.album || 'Album artwork'"
-        />
-        <div v-else class="strip-artwork strip-artwork--placeholder" aria-hidden="true" />
+        <div class="strip-cover">
+          <img
+            v-if="artworkUrl"
+            class="artwork strip-artwork"
+            :src="artworkUrl"
+            :alt="track?.album || 'Album artwork'"
+          />
+          <div v-else class="strip-artwork strip-artwork--placeholder" aria-hidden="true" />
+          <AlbumRatingMetadata />
+        </div>
 
         <div class="strip-track">
           <template v-if="track">
-            <h1 class="strip-title">{{ track.title }}</h1>
+            <h1 class="strip-title">{{ track.title }}<TrackFavoriteIcon /></h1>
             <p class="strip-artist">{{ track.artist }} · {{ track.album }}</p>
+            <UpNext />
           </template>
           <template v-else>
             <h1 class="strip-title">No playback</h1>
@@ -241,6 +248,12 @@ const fallbackStatus = computed(() => {
   aspect-ratio: 1;
   object-fit: cover;
   border-radius: clamp(4px, 0.5cqi, 16px);
+}
+
+.strip-cover { min-width: 0; }
+.strip-cover :deep(.album-rating-metadata) {
+  --album-rating-font-size: clamp(9px, 0.72cqi, 25px);
+  margin-top: 0.25rem;
 }
 
 .strip-artwork--placeholder {

@@ -8,6 +8,9 @@ import ProgressBar from '../components/ProgressBar.vue';
 import type { PlaybackProgress } from '../utils/progress';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import FactSources from '../components/FactSources.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import { isDynamicBackground } from '../utils/backgrounds';
 
 const props = defineProps<{
@@ -36,6 +39,8 @@ const factTextRef = ref<HTMLDivElement | null>(null);
 const factContainerRef = ref<HTMLDivElement | null>(null);
 const needsScroll = ref(false);
 const scrollDuration = ref(12);
+const scrollOverflow = ref(0);
+const scrollViewportHeight = ref(0);
 const factsColumnMaxHeight = ref<string | null>(null);
 
 function updateLayout() {
@@ -56,6 +61,8 @@ function updateLayout() {
         needsScroll.value = textHeight > containerHeight + 5;
         if (needsScroll.value) {
           const overflowAmount = textHeight - containerHeight;
+          scrollOverflow.value = overflowAmount;
+          scrollViewportHeight.value = containerHeight;
           scrollDuration.value = Math.max(10, Math.min(25, 10 + overflowAmount / 20));
         }
       } else {
@@ -77,20 +84,23 @@ watch(() => props.artworkUrl, () => {
   factsColumnMaxHeight.value = null;
 });
 
-// ResizeObserver for reliable height tracking
-let resizeObserver: ResizeObserver | null = null;
+// Re-measure when the artwork, the fact viewport (rating, queue, title) or the
+// fact text itself (font scale, sources) changes size. Transforms are ignored.
+const resizeObserver = typeof ResizeObserver !== 'undefined'
+  ? new ResizeObserver(() => updateLayout())
+  : null;
 
-function setupResizeObserver() {
-  if (resizeObserver) {
+watch(
+  [artworkWrapperRef, factContainerRef, factTextRef],
+  (elements) => {
+    if (!resizeObserver) return;
     resizeObserver.disconnect();
-  }
-  if (typeof ResizeObserver !== 'undefined' && artworkWrapperRef.value) {
-    resizeObserver = new ResizeObserver(() => {
-      updateLayout();
-    });
-    resizeObserver.observe(artworkWrapperRef.value);
-  }
-}
+    for (const element of elements) {
+      if (element) resizeObserver.observe(element);
+    }
+  },
+  { flush: 'post' }
+);
 
 onMounted(() => {
   // Initial layout with delay to ensure DOM is ready
@@ -99,19 +109,11 @@ onMounted(() => {
   setTimeout(updateLayout, 300);
 
   window.addEventListener('resize', updateLayout);
-
-  // Set up ResizeObserver after next tick to ensure ref is available
-  nextTick(() => {
-    setupResizeObserver();
-  });
 });
 
 onUnmounted(() => {
   window.removeEventListener('resize', updateLayout);
-  if (resizeObserver) {
-    resizeObserver.disconnect();
-    resizeObserver = null;
-  }
+  resizeObserver?.disconnect();
 });
 
 const usesDynamicBackground = computed(() =>
@@ -175,12 +177,13 @@ watch(
               </svg>
             </div>
           </div>
+          <AlbumRatingMetadata v-if="track" />
         </div>
 
         <!-- Right column: Facts + Metadata -->
         <div ref="factsColumnRef" class="facts-column" :style="factsColumnMaxHeight ? { height: factsColumnMaxHeight } : {}">
           <!-- Facts Area (constrained height with auto-scroll) -->
-          <div ref="factContainerRef" class="facts-area">
+          <div class="facts-area">
             <div v-if="!track" class="no-playback">
               <p class="no-playback-text">No playback</p>
               <p class="zone-hint">{{ zoneName }}</p>
@@ -190,13 +193,23 @@ watch(
               <p v-if="isLoading" class="loading-hint">Loading facts...</p>
               <div
                 v-else-if="currentFact"
-                ref="factTextRef"
-                class="fact-content"
-                :class="{ 'fact-text--scrolling': needsScroll }"
-                :style="needsScroll ? { '--scroll-duration': scrollDuration + 's' } : {}"
+                ref="factContainerRef"
+                class="fact-viewport"
+                :class="{ 'fact-viewport--overflow': needsScroll }"
+                :style="needsScroll ? {
+                  '--scroll-duration': scrollDuration + 's',
+                  '--scroll-overflow': scrollOverflow + 'px',
+                  '--fact-viewport-height': scrollViewportHeight + 'px',
+                } : {}"
               >
-                <p class="fact-text">{{ currentFact }}</p>
-                <FactSources :sources="currentFactSources" />
+                <div
+                  ref="factTextRef"
+                  class="fact-content"
+                  :class="{ 'fact-text--scrolling': needsScroll }"
+                >
+                  <p class="fact-text">{{ currentFact }}</p>
+                  <FactSources :sources="currentFactSources" />
+                </div>
               </div>
               <p v-else-if="error && error.type === 'no-key'" class="error-message">
                 Configure API key in <a href="/admin">Admin Panel</a>
@@ -218,7 +231,7 @@ watch(
 
           <!-- Metadata (always visible) -->
           <div v-if="track" class="metadata">
-            <p class="title">{{ track.title }}</p>
+            <p class="title">{{ track.title }}<TrackFavoriteIcon /></p>
             <p class="artist-album">{{ track.artist }} · {{ track.album }}</p>
           </div>
 
@@ -230,6 +243,7 @@ watch(
                 :playback="playback"
                 :show-time="true"
               />
+              <UpNext class="up-next-preview" show-artist />
             </div>
 
             <!-- Zone indicator -->
@@ -274,12 +288,13 @@ watch(
               </svg>
             </div>
           </div>
+          <AlbumRatingMetadata v-if="track" />
         </div>
 
         <!-- Right column: Facts + Metadata -->
         <div ref="factsColumnRef" class="facts-column" :style="factsColumnMaxHeight ? { height: factsColumnMaxHeight } : {}">
           <!-- Facts Area (constrained height with auto-scroll) -->
-          <div ref="factContainerRef" class="facts-area">
+          <div class="facts-area">
             <div v-if="!track" class="no-playback">
               <p class="no-playback-text">No playback</p>
               <p class="zone-hint">{{ zoneName }}</p>
@@ -289,13 +304,23 @@ watch(
               <p v-if="isLoading" class="loading-hint">Loading facts...</p>
               <div
                 v-else-if="currentFact"
-                ref="factTextRef"
-                class="fact-content"
-                :class="{ 'fact-text--scrolling': needsScroll }"
-                :style="needsScroll ? { '--scroll-duration': scrollDuration + 's' } : {}"
+                ref="factContainerRef"
+                class="fact-viewport"
+                :class="{ 'fact-viewport--overflow': needsScroll }"
+                :style="needsScroll ? {
+                  '--scroll-duration': scrollDuration + 's',
+                  '--scroll-overflow': scrollOverflow + 'px',
+                  '--fact-viewport-height': scrollViewportHeight + 'px',
+                } : {}"
               >
-                <p class="fact-text">{{ currentFact }}</p>
-                <FactSources :sources="currentFactSources" />
+                <div
+                  ref="factTextRef"
+                  class="fact-content"
+                  :class="{ 'fact-text--scrolling': needsScroll }"
+                >
+                  <p class="fact-text">{{ currentFact }}</p>
+                  <FactSources :sources="currentFactSources" />
+                </div>
               </div>
               <p v-else-if="error && error.type === 'no-key'" class="error-message">
                 Configure API key in <a href="/admin">Admin Panel</a>
@@ -317,7 +342,7 @@ watch(
 
           <!-- Metadata (always visible) -->
           <div v-if="track" class="metadata">
-            <p class="title">{{ track.title }}</p>
+            <p class="title">{{ track.title }}<TrackFavoriteIcon /></p>
             <p class="artist-album">{{ track.artist }} · {{ track.album }}</p>
           </div>
 
@@ -329,6 +354,7 @@ watch(
                 :playback="playback"
                 :show-time="true"
               />
+              <UpNext class="up-next-preview" show-artist />
             </div>
 
             <!-- Zone indicator -->
@@ -405,6 +431,11 @@ watch(
   align-self: center;
   width: calc(100% * var(--artwork-scale, 1));
   max-width: 100%;
+}
+
+/* Span the cover so stars sit under its left edge and the heart under its right. */
+.artwork-column :deep(.album-rating-metadata) {
+  align-self: stretch;
 }
 
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
@@ -498,8 +529,31 @@ watch(
   justify-content: flex-start;
   min-height: 0; /* Allow flex shrink */
   max-height: 100%;
+  /* Keep long facts visibly apart from the track title at every scale. */
+  margin-bottom: calc(var(--text-lg) * var(--font-scale, 1));
   overflow: hidden;
   position: relative;
+}
+
+/* Only the fact text clips and scrolls; rotation dots stay visible below it. */
+.fact-viewport {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/*
+ * Fade the cut-off line instead of slicing glyphs at a hard edge. The same
+ * height is the scroll tail, so the last line ends above the fade. It is capped
+ * at 40% of the measured viewport so short viewports keep the end visible.
+ */
+.fact-viewport--overflow {
+  --fact-fade: min(
+    calc(var(--text-2xl) * var(--font-scale, 1)),
+    calc(var(--fact-viewport-height, 0px) * 0.4)
+  );
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fact-fade)), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fact-fade)), transparent);
 }
 
 .fact-content {
@@ -535,7 +589,8 @@ watch(
     transform: translateY(0); /* Hold at top */
   }
   40%, 60% {
-    transform: translateY(calc(-100% + 4em)); /* Scroll to show end, hold */
+    /* Scroll by the measured overflow plus the fade tail, then hold on the end. */
+    transform: translateY(calc(-1 * (var(--scroll-overflow, 0px) + var(--fact-fade, 0px))));
   }
   85%, 100% {
     transform: translateY(0); /* Return to top, hold */
@@ -584,6 +639,7 @@ watch(
 }
 
 .fact-dots {
+  flex-shrink: 0;
   display: flex;
   gap: 8px;
   margin-top: 1.5rem;
@@ -656,6 +712,11 @@ watch(
 
 .progress-container {
   margin-bottom: 1rem;
+}
+
+.progress-container :deep(.up-next-preview) {
+  margin-top: 0.35rem;
+  font-size: calc(var(--text-sm) * var(--font-scale, 1));
 }
 
 .zone-indicator {
@@ -761,6 +822,35 @@ watch(
 
   .no-playback {
     text-align: center;
+  }
+
+  .up-next-preview :deep(.up-next-artist),
+  .up-next-preview :deep(.up-next-separator) {
+    display: none;
+  }
+
+  .progress-container :deep(.up-next-preview) {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0.35rem auto 0;
+    text-align: center;
+  }
+
+  .up-next-preview :deep(.up-next-label) {
+    flex: 0 0 auto;
+  }
+
+  .up-next-preview :deep(.up-next-item) {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: min(100%, 34rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 </style>
