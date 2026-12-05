@@ -13,6 +13,7 @@ import type {
   DisplaySettings,
   RecentAlbum,
   AudioSignalFrame,
+  QueueTrack,
 } from '@roon-screen-cover/shared';
 import { useClientId } from './useClientId';
 
@@ -54,6 +55,7 @@ export interface UseWebSocketOptions {
   zoneId?: Ref<string | null>;
   zoneName?: Ref<string | null>;
   audioSignal?: boolean | Readonly<Ref<boolean>>;
+  includeQueue?: boolean;
   onRemoteSettings?: (settings: {
     layout?: LayoutType;
     font?: FontType;
@@ -70,6 +72,7 @@ export interface UseWebSocketOptions {
 export function useWebSocket(options: UseWebSocketOptions = {}) {
   const clientId = useClientId();
   const audioSignal = shallowRef<AudioSignalFrame | null>(null);
+  const upNext = shallowRef<QueueTrack[] | null>(null);
 
   const state = ref<WebSocketState>({
     connected: false,
@@ -160,6 +163,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
       console.log('[WS] Disconnected');
       state.value.connected = false;
       clearAudioSignal();
+      clearPlaybackContext();
       ws = null;
       scheduleReconnect();
     };
@@ -203,6 +207,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
 
         case 'zones':
           state.value.zones = message.zones;
+          if (!message.zones.some(({ id }) => id === subscribedZoneId)) clearPlaybackContext();
           break;
 
         case 'now_playing':
@@ -212,8 +217,15 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
               state: message.state,
               track: message.track,
               seek_position: message.seek_position,
+              ...(message.previous_track ? { previous_track: message.previous_track } : {}),
             };
             if (message.state !== 'playing') clearAudioSignal();
+          }
+          break;
+
+        case 'queue':
+          if (options.includeQueue && message.zone_id === subscribedZoneId) {
+            upNext.value = message.tracks;
           }
           break;
 
@@ -308,15 +320,25 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     }
   }
 
+  function clearPlaybackContext(): void {
+    upNext.value = null;
+    if (state.value.nowPlaying) delete state.value.nowPlaying.previous_track;
+  }
+
   function subscribeToZone(zoneId: string, zoneName?: string): void {
     if (subscribedZoneId !== zoneId) {
       state.value.nowPlaying = null;
       state.value.albumHistory = [];
       clearAudioSignal();
+      clearPlaybackContext();
     }
     subscribedZoneId = zoneId;
     subscribedZoneName = zoneName || null;
-    send({ type: 'subscribe', zone_id: zoneId });
+    send({
+      type: 'subscribe',
+      zone_id: zoneId,
+      ...(options.includeQueue ? { include_queue: true } : {}),
+    });
     // Update metadata to reflect zone change
     sendMetadata();
   }
@@ -327,6 +349,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     state.value.nowPlaying = null;
     state.value.albumHistory = [];
     clearAudioSignal();
+    clearPlaybackContext();
     send({ type: 'unsubscribe' });
     // Update metadata to reflect zone change
     sendMetadata();
@@ -339,14 +362,18 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
 
   function disconnect(): void {
     clearAudioSignal();
+    clearPlaybackContext();
     if (reconnectTimeout) {
       clearTimeout(reconnectTimeout);
       reconnectTimeout = null;
     }
     if (ws) {
+      ws.onclose = null;
+      ws.onmessage = null;
       ws.close();
       ws = null;
     }
+    state.value.connected = false;
   }
 
   onMounted(() => {
@@ -360,6 +387,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
   return {
     state,
     audioSignal,
+    upNext,
     clientId,
     subscribeToZone,
     unsubscribe,

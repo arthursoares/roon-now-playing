@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue';
 import { DEFAULT_CYCLE_LAYOUTS, type Zone, type LayoutType, type FontType, type BackgroundType } from '@roon-screen-cover/shared';
 import QRCode from 'qrcode';
 import { useWebSocket } from '../composables/useWebSocket';
+import { PLAYBACK_CONTEXT } from '../composables/playbackContext';
 import { usePreferences } from '../composables/usePreferences';
 import { useFontLoader } from '../composables/useFontLoader';
 import ZonePicker from '../components/ZonePicker.vue';
@@ -95,16 +96,21 @@ function handleRemoteSettings(settings: {
   reapplyUrlParams();
 }
 
-const { state: wsState, audioSignal, subscribeToZone, updateMetadata } = useWebSocket({
+const { state: wsState, audioSignal, upNext, subscribeToZone, updateMetadata } = useWebSocket({
   layout,
   font,
   background,
   zoneId: selectedZoneId,
   zoneName: selectedZoneName,
   audioSignal: requestAudioSignal,
+  includeQueue: true,
   onRemoteSettings: handleRemoteSettings,
 });
 provide(AUDIO_SIGNAL_CONTEXT, { mode: signalMode, signal: audioSignal });
+provide(PLAYBACK_CONTEXT, {
+  upNext,
+  previous: computed(() => wsState.value.nowPlaying?.previous_track ?? null),
+});
 
 const { getFontFamily } = useFontLoader(font);
 
