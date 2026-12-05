@@ -24,6 +24,7 @@ import { AudioSignalRegistry } from './audioSignalRegistry.js';
 import { startAudioSignalMdns, type AudioSignalMdnsAdvertisement } from './audioSignalMdns.js';
 import { OpenAIOAuthService } from './openaiOAuth.js';
 import { createOpenAIOAuthRouter } from './routes/openaiOAuth.js';
+import { createRoonLibraryRouter, resolveRoonLibrarySdk } from './routes/roonLibrary.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -135,6 +136,10 @@ async function main(): Promise<void> {
   app.use('/api/openai-oauth', createOpenAIOAuthRouter(openaiOAuth));
   app.use('/api/sources', createSourcesRouter(externalSourceManager, sourcesConfigStore));
   app.use('/api/codex', createCodexAccountRouter({ service: codexAuth, generationEnabled: !!codexFacts }));
+  const librarySdkPath = resolveRoonLibrarySdk(roonClient !== null);
+  if (roonClient && librarySdkPath) {
+    app.use('/api/roon/library-details', createRoonLibraryRouter({ roonClient, sdkPath: librarySdkPath }));
+  }
 
   // Zones endpoint
   app.get('/api/zones', (_req, res) => {

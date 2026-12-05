@@ -108,7 +108,7 @@ Example: `http://localhost:3000/?zone=Office&layout=detailed&background=gradient
 | Layout | Description |
 |--------|-------------|
 | `detailed` | Album artwork alongside title, artist, album, and progress bar. Responsive two-column layout on wider screens. |
-| `minimal` | Full-bleed artwork covering the entire screen with title/artist overlay at the bottom. Background setting is ignored. |
+| `minimal` | Full-bleed artwork covering the entire screen with title/artist overlay at the bottom. The Background picker labels its classic black option **Full artwork**; nine dynamic effects are also offered. |
 | `fullscreen` | Album artwork centered on screen, scaled to fit. No text overlays. |
 | `ambient` | Color-extracted background with artwork and full track info. Great for 10-foot UI / TV displays. |
 | `cover` | Clean album cover centered with subtle shadow. Artwork crossfades on track changes. |
@@ -123,7 +123,9 @@ Example: `http://localhost:3000/?zone=Office&layout=detailed&background=gradient
 
 **Note:** Facts layouts require an LLM provider configured in the Admin panel. Supported providers: Anthropic, OpenAI (API key or ChatGPT subscription), OpenRouter, Local LLM (Ollama/LM Studio), and ChatGPT (Codex) when the [optional runtime](docs/codex-device-login.md) is enabled.
 
-**Note:** The `basic` layout is designed for older browsers like iOS 12 Safari. It avoids modern CSS features (gap, aspect-ratio, backdrop-filter) for maximum compatibility on legacy devices used as dedicated displays.
+**Note:** The `basic` layout is designed for older browsers like iOS 12 Safari. Its core layout does not depend on CSS `gap`, `aspect-ratio`, or `backdrop-filter`.
+
+For the behavior audit of all registered layouts—including background, font/artwork scale, facts, and legacy compatibility behavior—and an iOS 12 Safari manual checklist, see [Layout behavior audit](docs/layout-audit.md).
 
 ### Experimental audio meters
 
@@ -199,7 +201,7 @@ Customize the background using the `?background=` URL parameter or via Admin UI:
 | `gradient-noise` | Gradient with subtle noise texture overlay |
 | `blur-grain` | Blurred artwork with film grain effect |
 
-**Note:** The `minimal` layout ignores background settings since the artwork covers the entire screen.
+**Note:** In `minimal`, **Full artwork** preserves the classic full-bleed cover. The four older values `white`, `dominant`, `gradient-radial`, and `gradient-linear` remain accepted as aliases for that classic treatment but are no longer offered in the picker. The nine dynamic effects intentionally replace the cover backdrop while retaining the track overlay.
 
 ## Fonts
 
@@ -535,6 +537,24 @@ pnpm build
 # Build Docker image locally
 docker compose -f docker-compose.dev.yml up --build
 ```
+
+### Playback context for layouts
+
+Display layouts can inject `PLAYBACK_CONTEXT` for the selected zone's **Up Next**
+and **Previous** data. Themes that show a track title show one upcoming track
+when available; Album Wall can show two. Cover, Fullscreen, and Album Gallery
+remain free of queue text. Roon Transport supplies Up Next; an unavailable or
+empty queue leaves no row. Previous is the last track the server observed before
+a track change, not Roon profile history. Neither field is required from
+external playback sources.
+
+The bundled Roon library reader supplies album stars, album favorites, and track
+favorites when the current Core and profile expose them. No separate install is
+needed. Use **Ratings and favorites** in screen configuration to hide all three
+for one screen; it defaults to on. Missing values are omitted. Cover and
+Fullscreen show only the album fields; Album Gallery stays a covers-only mosaic.
+These reads use the same local network access model as playback and never change
+anything in Roon.
 
 ### Visual testing & approval matrix
 

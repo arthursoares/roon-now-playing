@@ -9,6 +9,9 @@ import type {
 import { ALBUM_HISTORY_LIMIT, getAlbumId } from '@roon-screen-cover/shared';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import ProgressBar from '../components/ProgressBar.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import type { PlaybackProgress } from '../utils/progress';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { useColorExtraction } from '../composables/useColorExtraction';
@@ -30,7 +33,7 @@ const props = withDefaults(defineProps<{
   galleryOnly: false,
 });
 
-const backgroundRef = computed(() => props.background);
+const backgroundRef = computed(() => props.galleryOnly ? 'black' : props.background);
 const artworkUrlRef = computed(() => props.galleryOnly ? null : props.artworkUrl);
 const { colors, vibrantGradient, palette } = useColorExtraction(artworkUrlRef);
 const { style: backgroundStyle } = useBackgroundStyle(backgroundRef, colors, vibrantGradient);
@@ -231,23 +234,26 @@ function markArtworkFailed(album: RecentAlbum): void {
       </template>
 
       <section v-if="!galleryOnly" class="hero" aria-label="Now playing">
-        <div class="hero-artwork-frame">
-          <img
-            v-if="artworkUrl && !heroArtworkFailed"
-            :src="artworkUrl"
-            :alt="track?.album ? `${track.album} album cover` : 'Current album cover'"
-            class="hero-artwork artwork"
-            @error="heroArtworkFailed = true"
-          />
-          <div v-else class="cover-placeholder hero-placeholder" aria-hidden="true">
-            <span>♪</span>
+        <div class="hero-cover">
+          <div class="hero-artwork-frame">
+            <img
+              v-if="artworkUrl && !heroArtworkFailed"
+              :src="artworkUrl"
+              :alt="track?.album ? `${track.album} album cover` : 'Current album cover'"
+              class="hero-artwork artwork"
+              @error="heroArtworkFailed = true"
+            />
+            <div v-else class="cover-placeholder hero-placeholder" aria-hidden="true">
+              <span>♪</span>
+            </div>
           </div>
+          <AlbumRatingMetadata class="hero-rating" />
         </div>
 
         <div class="now-playing-copy">
           <p class="eyebrow">{{ isPlaying ? 'Now playing' : state === 'paused' ? 'Paused' : 'Selected' }}</p>
           <template v-if="track">
-            <h1 :title="track.title">{{ track.title }}</h1>
+            <h1 :title="track.title">{{ track.title }}<TrackFavoriteIcon /></h1>
             <p class="artist" :title="track.artist">{{ track.artist }}</p>
             <p class="album" :title="track.album">{{ track.album }}</p>
             <ProgressBar
@@ -255,6 +261,7 @@ function markArtworkFailed(album: RecentAlbum): void {
               :playback="playback"
               :show-time="true"
             />
+            <UpNext :limit="2" />
           </template>
           <div v-else class="empty-hero">
             <h1>No music playing</h1>
@@ -392,6 +399,9 @@ function markArtworkFailed(album: RecentAlbum): void {
   aspect-ratio: 1;
   background: color-mix(in srgb, var(--text-color, #fff) 7%, transparent);
 }
+.hero-cover { min-width: 0; justify-self: end; width: min(100%, 66vh); }
+.hero-cover .hero-artwork-frame { width: 100%; }
+.hero-rating { padding: 0 0.25rem; }
 
 .hero-artwork-frame {
   width: min(100%, 66vh);
@@ -598,6 +608,7 @@ h1 {
   .hero-artwork-frame {
     width: min(100%, 44vh);
   }
+  .hero-cover { width: min(100%, 44vh); justify-self: center; }
 
   .history { justify-content: start; }
   .album-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -613,6 +624,7 @@ h1 {
   .hero-artwork-frame {
     width: min(100%, 25vh);
   }
+  .hero-cover { width: min(100%, 25vh); }
 
   .history {
     min-height: 0;
@@ -648,6 +660,7 @@ h1 {
     width: min(100%, 48vh);
     align-self: center;
   }
+  .hero-cover { width: min(100%, 48vh); align-self: center; }
 
   .now-playing-copy { text-align: center; }
   .history { margin-top: 2.5rem; }

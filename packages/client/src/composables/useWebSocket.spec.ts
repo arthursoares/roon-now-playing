@@ -1,6 +1,6 @@
 import { createApp, defineComponent, h, type App, type Ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RecentAlbum } from '@roon-screen-cover/shared';
+import type { QueueTrack, RecentAlbum } from '@roon-screen-cover/shared';
 import { useWebSocket, type WebSocketState } from './useWebSocket';
 
 class MockWebSocket {
@@ -24,9 +24,10 @@ class MockWebSocket {
   }
 }
 
-describe('useWebSocket album history', () => {
+describe('useWebSocket', () => {
   let app: App<Element> | null = null;
   let state: Ref<WebSocketState>;
+  let upNext: Ref<QueueTrack[] | null>;
   let subscribeToZone: (zoneId: string, zoneName?: string) => void;
   const onRemoteSettings = vi.fn();
 
@@ -38,8 +39,9 @@ describe('useWebSocket album history', () => {
 
     app = createApp(defineComponent({
       setup() {
-        const socket = useWebSocket({ onRemoteSettings });
+        const socket = useWebSocket({ onRemoteSettings, includeQueue: true });
         state = socket.state;
+        upNext = socket.upNext;
         subscribeToZone = socket.subscribeToZone;
         return () => h('div');
       },
@@ -160,6 +162,62 @@ describe('useWebSocket album history', () => {
     expect(onRemoteSettings).toHaveBeenCalledWith(expect.objectContaining({
       lockInteractions: false,
     }));
+  });
+
+  it('requests zone queue context and distinguishes an empty queue from unavailable', () => {
+    const socket = MockWebSocket.instances[0];
+    subscribeToZone('zone-a');
+    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({
+      type: 'subscribe', zone_id: 'zone-a', include_queue: true,
+    }));
+
+    const tracks = [{ title: 'Next song', artist: 'Artist' }];
+    const previous = { title: 'Previous song', artist: 'Artist' };
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks });
+    socket.receive({
+      type: 'now_playing', zone_id: 'zone-a', state: 'paused', track: null, seek_position: 0,
+      previous_track: previous,
+    });
+    expect(upNext.value).toEqual(tracks);
+    expect(state.value.nowPlaying?.previous_track).toEqual(previous);
+
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks: [] });
+    expect(upNext.value).toEqual([]);
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks: null });
+    expect(upNext.value).toBeNull();
+
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks });
+    subscribeToZone('zone-b');
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks });
+    expect(upNext.value).toBeNull();
+    expect(state.value.nowPlaying).toBeNull();
+
+    socket.receive({ type: 'queue', zone_id: 'zone-b', tracks });
+    socket.receive({ type: 'zones', zones: [] });
+    expect(upNext.value).toBeNull();
+  });
+
+  it('does not discard a source’s previous track when Roon is unavailable', () => {
+    const socket = MockWebSocket.instances[0];
+    subscribeToZone('external');
+    const previous = { title: 'Previous song', artist: 'Artist' };
+    socket.receive({
+      type: 'now_playing', zone_id: 'external', state: 'paused', track: null, seek_position: 0,
+      previous_track: previous,
+    });
+    socket.receive({ type: 'connection', roon_connected: false, roon_enabled: false });
+    expect(state.value.nowPlaying?.previous_track).toEqual(previous);
+  });
+
+  it('closes the queue subscription on unmount without reconnecting', () => {
+    const socket = MockWebSocket.instances[0];
+    subscribeToZone('zone-a');
+    socket.receive({ type: 'queue', zone_id: 'zone-a', tracks: [] });
+    app?.unmount();
+    app = null;
+    expect(upNext.value).toBeNull();
+    expect(socket.close).toHaveBeenCalledOnce();
+    expect(socket.onclose).toBeNull();
   });
 
   it('clears the interaction lock when the server resets the client', () => {

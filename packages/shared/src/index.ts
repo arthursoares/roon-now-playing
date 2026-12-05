@@ -13,6 +13,8 @@ export interface Track {
   artwork_key: string | null;
 }
 
+export type PreviousTrack = Pick<Track, 'title' | 'artist'>;
+
 // Playback state
 export type PlaybackState = 'playing' | 'paused' | 'stopped';
 
@@ -22,6 +24,19 @@ export interface NowPlaying {
   state: PlaybackState;
   track: Track | null;
   seek_position: number;
+  previous_track?: PreviousTrack;
+}
+
+export interface LibraryDetails {
+  albumFavorite: boolean | null;
+  albumRating: number | null;
+  ratingSource: 'profile' | 'album' | null;
+  trackHeart: 'favorite' | 'none' | 'banned' | null;
+}
+
+export interface LibraryDetailsResponse {
+  track: Track;
+  details: LibraryDetails;
 }
 
 // Dedicated signal views can be selected explicitly or added to a screen's tap cycle.
@@ -285,6 +300,7 @@ Return only a JSON array of strings, one fact per string, with 1-2 sentences per
 export interface ClientSubscribeMessage {
   type: 'subscribe';
   zone_id: string;
+  include_queue?: boolean;
 }
 
 export interface ClientUnsubscribeMessage {
@@ -303,6 +319,20 @@ export interface ServerNowPlayingMessage {
   state: PlaybackState;
   track: Track | null;
   seek_position: number;
+  previous_track?: PreviousTrack;
+}
+
+export interface QueueTrack {
+  title: string;
+  artist: string;
+  duration_seconds?: number;
+}
+
+export interface ServerQueueMessage {
+  type: 'queue';
+  zone_id: string;
+  /** null means unavailable; an empty list means no upcoming tracks. */
+  tracks: QueueTrack[] | null;
 }
 
 export interface ServerSeekMessage {
@@ -385,6 +415,7 @@ export interface ClientMetadata {
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
   lockInteractions?: boolean; // true = disable tap-to-cycle and double-tap-to-change-zone
+  showRatingMetadata?: boolean; // Defaults to true for older clients/configurations
 }
 
 export interface PersistedClientSettings {
@@ -397,6 +428,7 @@ export interface PersistedClientSettings {
   artworkScaleOverride: number | null;
   enabledLayouts: LayoutType[] | null;
   lockInteractions: boolean;
+  showRatingMetadata?: boolean;
 }
 
 export interface ClientMetadataMessage {
@@ -443,6 +475,7 @@ export interface ServerRemoteSettingsMessage {
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
   lockInteractions?: boolean;
+  showRatingMetadata?: boolean;
 }
 
 export interface ServerClientResetMessage {
@@ -532,6 +565,7 @@ export type ServerMessage =
   | ServerZonesMessage
   | ServerNowPlayingMessage
   | ServerSeekMessage
+  | ServerQueueMessage
   | ServerAudioSignalMessage
   | ServerAlbumHistoryMessage
   | ServerErrorMessage

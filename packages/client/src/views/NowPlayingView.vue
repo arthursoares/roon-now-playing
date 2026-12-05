@@ -3,6 +3,8 @@ import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue';
 import { DEFAULT_CYCLE_LAYOUTS, type Zone, type LayoutType, type FontType, type BackgroundType } from '@roon-screen-cover/shared';
 import QRCode from 'qrcode';
 import { useWebSocket } from '../composables/useWebSocket';
+import { PLAYBACK_CONTEXT } from '../composables/playbackContext';
+import { useLibraryContext } from '../composables/useLibraryContext';
 import { usePreferences } from '../composables/usePreferences';
 import { useFontLoader } from '../composables/useFontLoader';
 import ZonePicker from '../components/ZonePicker.vue';
@@ -32,6 +34,7 @@ const selectedZoneId = ref<string | null>(null);
 const selectedZoneName = ref<string | null>(null);
 const currentFontScaleOverride = ref<number | null>(null);
 const currentArtworkScaleOverride = ref<number | null>(null);
+const showRatingMetadata = ref(true);
 const urlZonePreference = new URLSearchParams(window.location.search).get('zone');
 const requestedSignalMode = new URLSearchParams(window.location.search).get('signal');
 const signalMode = ref<AudioSignalMode | null>(
@@ -52,6 +55,7 @@ function handleRemoteSettings(settings: {
   artworkScaleOverride?: number | null;
   enabledLayouts?: LayoutType[] | null;
   lockInteractions?: boolean;
+  showRatingMetadata?: boolean;
   zoneId?: string;
   zoneName?: string;
 }) {
@@ -76,6 +80,9 @@ function handleRemoteSettings(settings: {
   if (settings.lockInteractions !== undefined) {
     saveLockInteractionsPreference(settings.lockInteractions);
   }
+  if (settings.showRatingMetadata !== undefined) {
+    showRatingMetadata.value = settings.showRatingMetadata;
+  }
   if (settings.zoneId) {
     const urlZone = findZoneByPreference(wsState.value.zones, urlZonePreference);
     if (urlZone) {
@@ -95,16 +102,26 @@ function handleRemoteSettings(settings: {
   reapplyUrlParams();
 }
 
-const { state: wsState, audioSignal, subscribeToZone, updateMetadata } = useWebSocket({
+const { state: wsState, audioSignal, upNext, subscribeToZone, updateMetadata } = useWebSocket({
   layout,
   font,
   background,
   zoneId: selectedZoneId,
   zoneName: selectedZoneName,
   audioSignal: requestAudioSignal,
+  includeQueue: true,
   onRemoteSettings: handleRemoteSettings,
 });
 provide(AUDIO_SIGNAL_CONTEXT, { mode: signalMode, signal: audioSignal });
+const library = useLibraryContext(
+  () => showRatingMetadata.value && wsState.value.connected && wsState.value.roonConnected &&
+    wsState.value.nowPlaying?.zone_id === selectedZoneId.value ? wsState.value.nowPlaying : null,
+);
+provide(PLAYBACK_CONTEXT, {
+  upNext,
+  previous: computed(() => wsState.value.nowPlaying?.previous_track ?? null),
+  library,
+});
 
 const { getFontFamily } = useFontLoader(font);
 

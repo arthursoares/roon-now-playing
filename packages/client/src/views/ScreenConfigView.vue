@@ -5,9 +5,7 @@ import {
   LAYOUTS,
   DEFAULT_CYCLE_LAYOUTS,
   FONTS,
-  BACKGROUNDS,
   FONT_CONFIG,
-  BACKGROUND_CONFIG,
   type LayoutType,
   type FontType,
   type BackgroundType,
@@ -15,6 +13,7 @@ import {
   type Zone,
 } from '@roon-screen-cover/shared';
 import { useWebSocket } from '../composables/useWebSocket';
+import { getBackgroundOptions, getBackgroundHint, getBackgroundDisplayName, getEffectiveBackground, getLayoutDisplayName, LAYOUT_DESCRIPTIONS } from '../utils/layoutOptions';
 
 const route = useRoute();
 const friendlyName = computed(() => route.params.friendlyName as string);
@@ -38,18 +37,11 @@ const isConnected = computed(() => screen.value !== null);
 // Available zones from websocket state
 const zones = computed<Zone[]>(() => wsState.value.zones);
 
-function getLayoutDisplayName(layout: LayoutType): string {
-  if (layout === 'vu') return 'VU';
-  return layout.charAt(0).toUpperCase() + layout.slice(1).replace(/-/g, ' ');
-}
-
 function getFontDisplayName(font: FontType): string {
   return FONT_CONFIG[font]?.displayName || font;
 }
 
-function getBackgroundDisplayName(background: BackgroundType): string {
-  return BACKGROUND_CONFIG[background]?.displayName || background;
-}
+const effectiveBackground = computed(() => screen.value ? getEffectiveBackground(screen.value.layout, screen.value.background) : 'black');
 
 function startEditName(): void {
   editingName.value = true;
@@ -79,7 +71,7 @@ async function saveName(): Promise<void> {
 }
 
 async function pushSetting(
-  setting: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; enabledLayouts?: LayoutType[] | null; lockInteractions?: boolean }
+  setting: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; enabledLayouts?: LayoutType[] | null; lockInteractions?: boolean; showRatingMetadata?: boolean }
 ): Promise<void> {
   if (!screen.value) return;
   saving.value = true;
@@ -124,6 +116,11 @@ function toggleArtworkScaleOverride(event: Event): void {
 function toggleLockInteractions(event: Event): void {
   const checked = (event.target as HTMLInputElement).checked;
   pushSetting({ lockInteractions: checked });
+}
+
+function toggleRatingMetadata(event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked;
+  pushSetting({ showRatingMetadata: checked });
 }
 
 let artworkScaleTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -218,27 +215,32 @@ watch(error, (val) => {
               :key="l"
               class="option-btn"
               :class="{ active: screen.layout === l }"
+              :aria-pressed="screen.layout === l"
+              :title="LAYOUT_DESCRIPTIONS[l]"
               @click="pushSetting({ layout: l })"
             >
               {{ getLayoutDisplayName(l) }}
             </button>
           </div>
+          <p class="config-hint">{{ LAYOUT_DESCRIPTIONS[screen.layout] }}</p>
         </section>
 
         <!-- Background picker -->
         <section class="config-section">
           <label class="config-label">Background</label>
-          <div class="option-grid">
+          <div v-if="getBackgroundOptions(screen.layout).length" class="option-grid">
             <button
-              v-for="bg in BACKGROUNDS"
+              v-for="bg in getBackgroundOptions(screen.layout)"
               :key="bg"
               class="option-btn"
-              :class="{ active: screen.background === bg }"
+              :class="{ active: effectiveBackground === bg }"
+              :aria-pressed="effectiveBackground === bg"
               @click="pushSetting({ background: bg })"
             >
-              {{ getBackgroundDisplayName(bg) }}
+              {{ getBackgroundDisplayName(screen.layout, bg) }}
             </button>
           </div>
+          <p class="config-hint">{{ getBackgroundHint(screen.layout, screen.background) }}</p>
         </section>
 
         <!-- Font picker -->
@@ -325,6 +327,20 @@ watch(error, (val) => {
                 @change="toggleLockInteractions"
               />
               Disable tap controls
+            </label>
+          </div>
+        </section>
+
+        <section class="config-section">
+          <label class="config-label">Ratings and favorites</label>
+          <div class="override-toggle">
+            <label class="checkbox-label">
+              <input
+                type="checkbox"
+                :checked="screen.showRatingMetadata !== false"
+                @change="toggleRatingMetadata"
+              />
+              Ratings and favorites
             </label>
           </div>
         </section>

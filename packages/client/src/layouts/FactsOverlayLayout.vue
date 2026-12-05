@@ -3,6 +3,9 @@ import { computed, ref, watch } from 'vue';
 import type { Track, PlaybackState, BackgroundType } from '@roon-screen-cover/shared';
 import { useFacts } from '../composables/useFacts';
 import FactSources from '../components/FactSources.vue';
+import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
+import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
+import UpNext from '../components/UpNext.vue';
 import ProgressFill from '../components/ProgressFill.vue';
 import type { PlaybackProgress } from '../utils/progress';
 
@@ -102,8 +105,10 @@ watch(
 
         <!-- Metadata (always visible) -->
         <div v-if="track" class="metadata">
-          <p class="title">{{ track.title }}</p>
+          <p class="title">{{ track.title }}<TrackFavoriteIcon /></p>
           <p class="artist-album">{{ track.artist }} · {{ track.album }}</p>
+          <AlbumRatingMetadata />
+          <UpNext class="up-next-preview" />
         </div>
 
         <!-- Progress line -->
@@ -258,6 +263,25 @@ watch(
 /* Metadata - always visible, secondary */
 .metadata {
   margin-bottom: 1.5rem;
+}
+
+/* Full-bleed artwork: match the artist/album line's color and shadow. */
+.metadata :deep(.album-rating-metadata) {
+  width: fit-content;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+
+.metadata :deep(.up-next-preview) {
+  --text-color: #fff;
+  --text-secondary: rgba(255, 255, 255, 0.75);
+  --text-tertiary: rgba(255, 255, 255, 0.65);
+  margin-top: 0.45rem;
+  font-size: calc(var(--text-sm) * var(--font-scale, 1));
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
 .metadata .title {

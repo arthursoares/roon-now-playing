@@ -1,9 +1,10 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import {
   BACKGROUNDS,
   LAYOUTS,
   type BackgroundType,
   type LayoutType,
+  type Track,
 } from '../packages/shared/src/index.ts';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -178,6 +179,169 @@ test.beforeEach(async ({ page }) => {
   await pushMockPlayback(page);
 });
 
+test.describe('Library rating metadata', () => {
+  const requested = (process.env.MATRIX_LAYOUTS || '').split(',').map((layout) => layout.trim()).filter(Boolean);
+  const layouts = requested.length ? LAYOUTS.filter((layout) => requested.includes(layout)) : LAYOUTS;
+  for (const layout of layouts) {
+    test(`Library rating metadata and Up Next: ${layout}`, async ({ page }, testInfo) => {
+      const upcoming = [
+        { title: 'Bodysnatchers', artist: 'Radiohead' },
+        { title: 'Nude', artist: 'Radiohead' },
+        { title: 'Weird Fishes', artist: 'Radiohead' },
+      ];
+      let track: Track | null = null;
+      let queueZone: string | null = null;
+      let displaySocket: WebSocketRoute | undefined;
+      await page.routeWebSocket(/\/ws$/, (socket) => {
+        displaySocket = socket;
+        const upstream = socket.connectToServer();
+        upstream.onMessage((data) => {
+          const message = JSON.parse(data.toString());
+          if (message.type === 'now_playing') track = message.track;
+          if (message.type === 'connection') {
+            socket.send(JSON.stringify({ ...message, roon_connected: true, roon_enabled: true }));
+          } else if (message.type === 'queue') {
+            queueZone = message.zone_id;
+            socket.send(JSON.stringify({ ...message, tracks: upcoming }));
+          } else {
+            socket.send(data);
+          }
+        });
+      });
+      await page.route('**/api/roon/library-details/*', (route) => route.fulfill({
+        json: { track, details: { albumFavorite: true, albumRating: 4.5, ratingSource: 'profile', trackHeart: 'favorite' } },
+      }));
+
+      await page.goto(fixtureUrl(layout, 'black'));
+      await expectFixture(page, layout);
+      const root = page.locator(`.${layout}-layout`);
+      const rating = root.locator('.album-rating-metadata');
+      const showsAlbumRating = layout !== 'album-gallery';
+      const expectRating = () => showsAlbumRating
+        ? expect(rating).toBeVisible() : expect(rating).toHaveCount(0);
+      await expectRating();
+      const titleFree = ['cover', 'fullscreen', 'album-gallery'].includes(layout);
+      await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
+      const next = root.getByText('Bodysnatchers', { exact: false });
+      if (titleFree) {
+        await expect(next).toHaveCount(0);
+      } else {
+        await expect(next).toBeVisible();
+        await expect(next).toBeInViewport({ ratio: 1 });
+      }
+      await expect(root.getByText('Nude', { exact: false })).toHaveCount(layout === 'album-wall' ? 1 : 0);
+      await expect(root.getByText('Weird Fishes', { exact: false })).toHaveCount(0);
+      if (layout === 'album-wall') {
+        const numbersBesideTitles = await root.locator('.up-next-item').evaluateAll((items) =>
+          items.every((item) => {
+            const number = item.querySelector('.up-next-number')!.getBoundingClientRect();
+            const title = item.querySelector('.up-next-title')!.getBoundingClientRect();
+            return number.right <= title.left + 1 && number.top < title.bottom && title.top < number.bottom;
+          }));
+        expect(numbersBesideTitles).toBe(true);
+      }
+      const viewport = page.viewportSize()!;
+      if (viewport.height > viewport.width && ['ambient', 'basic'].includes(layout)) {
+        const label = await root.locator('.up-next-label').boundingBox();
+        const item = await root.locator('.up-next-title').boundingBox();
+        expect(item!.x - (label!.x + label!.width)).toBeLessThan(24);
+        const row = await root.locator('.up-next').boundingBox();
+        expect(Math.abs((label!.x + item!.x + item!.width) / 2 - (row!.x + row!.width / 2)))
+          .toBeLessThan(layout === 'ambient' ? 45 : 12); // Ambient includes the artist.
+      }
+      const frame = showsAlbumRating ? await rating.boundingBox() : null;
+      if (showsAlbumRating) {
+        expect(frame?.x).toBeGreaterThanOrEqual(0);
+        expect(frame!.x + frame!.width).toBeLessThanOrEqual(viewport.width + 1);
+        expect(frame?.y).toBeGreaterThanOrEqual(0);
+        expect(frame!.y + frame!.height).toBeLessThanOrEqual(viewport.height + 1);
+        if (viewport.width >= 3840 && ['detailed', 'cover', 'fullscreen'].includes(layout)) {
+          expect(await rating.evaluate((row) => parseFloat(getComputedStyle(row).fontSize)))
+            .toBeGreaterThanOrEqual(24);
+        }
+      }
+      if (['ambient', 'facts-columns'].includes(layout)) {
+        const artwork = await root.locator('.artwork-wrapper').boundingBox();
+        expect(Math.abs(frame!.x - artwork!.x)).toBeLessThan(2);
+        expect(Math.abs(frame!.width - artwork!.width)).toBeLessThan(2);
+      }
+      if (layout === 'facts-columns' && viewport.width >= 900) {
+        const fact = await root.locator('.facts-area').boundingBox();
+        const metadata = await root.locator('.metadata').boundingBox();
+        expect(metadata!.y - (fact!.y + fact!.height)).toBeGreaterThanOrEqual(8);
+      }
+      if (layout === 'detailed' || layout === 'fullscreen') {
+        const painted = await root.locator('img.artwork').evaluate((image: HTMLImageElement) => {
+          const box = image.getBoundingClientRect();
+          const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
+          const width = image.naturalWidth * scale;
+          const height = image.naturalHeight * scale;
+          return {
+            left: box.left + (box.width - width) / 2,
+            width,
+            bottom: box.top + (box.height + height) / 2,
+          };
+        });
+        expect(Math.abs(frame!.x - painted.left)).toBeLessThan(2);
+        expect(Math.abs(frame!.width - painted.width)).toBeLessThan(2);
+        expect(frame!.y - painted.bottom).toBeGreaterThanOrEqual(0);
+        const ratingSize = await rating.evaluate((row) => parseFloat(getComputedStyle(row).fontSize));
+        expect(frame!.y - painted.bottom).toBeLessThanOrEqual(Math.max(8, ratingSize * 0.45) + 1);
+      }
+
+      if (process.env.MATRIX_LAYOUTS) {
+        const directory = path.join(SCREENSHOT_DIR, 'library-metadata', 'up-next-implementation', testInfo.project.name);
+        fs.mkdirSync(directory, { recursive: true });
+        if (layout === 'vu' || layout === 'spectrum') {
+          displaySocket!.send(JSON.stringify({
+            type: 'audio_signal',
+            zone_id: queueZone,
+            signal: {
+              sample_rate: 48000, format: 'S32_LE', peak_dbfs: [-3, -5], rms_dbfs: [-14, -17],
+              spectrum_dbfs: [
+                -44, -33, -29, -21, -22, -18, -24, -23, -25, -24, -26, -28,
+                -29, -25, -31, -30, -32, -31, -36, -34, -39, -43, -46, -52,
+              ],
+            },
+          }));
+          await expect(root.locator('.stage-fallback')).toHaveCount(0);
+        }
+        await page.screenshot({ path: path.join(directory, `${layout}.jpg`), type: 'jpeg', animations: 'disabled' });
+      }
+
+      displaySocket!.send(JSON.stringify({ type: 'remote_settings', showRatingMetadata: false }));
+      await expect(rating).toHaveCount(0);
+      await expect(root.locator('.track-favorite-icon')).toHaveCount(0);
+      if (!titleFree) await expect(next).toBeVisible();
+      displaySocket!.send(JSON.stringify({ type: 'remote_settings', showRatingMetadata: true }));
+      await expectRating();
+      await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
+
+      const queueRow = root.locator('.up-next');
+      if (['basic', 'album-wall', 'vu', 'spectrum'].includes(layout)) {
+        const short = await queueRow.boundingBox();
+        displaySocket!.send(JSON.stringify({
+          type: 'queue', zone_id: queueZone,
+          tracks: [
+            { title: `Unbroken${'X'.repeat(240)}`, artist: 'Radiohead' },
+            { title: `Multiword ${'long title '.repeat(30)}`, artist: 'Radiohead' },
+          ],
+        }));
+        await expect(queueRow.getByText(/^UnbrokenX/)).toBeAttached();
+        if (layout === 'album-wall') await expect(queueRow.getByText(/^Multiword long title/)).toBeAttached();
+        const long = await queueRow.boundingBox();
+        expect(long!.height).toBeLessThanOrEqual(short!.height * 2 + 1);
+        await expect(queueRow).toBeInViewport({ ratio: 1 });
+        if (layout === 'basic') await expect(root.locator('.progress-section')).toBeInViewport({ ratio: 1 });
+      }
+
+      displaySocket!.send(JSON.stringify({ type: 'queue', zone_id: queueZone, tracks: [] }));
+      await expect(queueRow).toHaveCount(0);
+      await expectRating();
+    });
+  }
+});
+
 test.describe('Layout Column Height Constraints', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(fixtureUrl('facts-columns', 'black'));
@@ -232,8 +396,34 @@ test.describe('Layout Column Height Constraints', () => {
       }
     });
 
-    // Wait for reflow
-    await page.waitForTimeout(100);
+    const factViewport = page.locator('.fact-viewport');
+    await expect(factViewport).toHaveClass(/fact-viewport--overflow/);
+    await expect.poll(() => factViewport.evaluate((viewport) => {
+      const measured = parseFloat(getComputedStyle(viewport).getPropertyValue('--scroll-overflow'));
+      return measured - (viewport.querySelector('.fact-content')!.scrollHeight - viewport.clientHeight);
+    })).toBe(0);
+    const end = await factViewport.evaluate(async (viewport) => {
+      const content = viewport.querySelector('.fact-content')!;
+      const scroll = content.getAnimations().find((animation) =>
+        animation instanceof CSSAnimation && animation.animationName.startsWith('factScroll'));
+      if (!scroll) throw new Error('Expected overflowing fact to scroll');
+      scroll.pause();
+      await scroll.ready;
+      scroll.currentTime = Number(scroll.effect!.getTiming().duration) / 2;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const range = document.createRange();
+      range.selectNodeContents(content.querySelector('.fact-text')!);
+      const lineBoxes = range.getClientRects();
+      return {
+        lastLine: lineBoxes[lineBoxes.length - 1].bottom,
+        viewportBottom: viewport.getBoundingClientRect().bottom,
+        transform: getComputedStyle(content).transform,
+        progress: scroll.effect!.getComputedTiming().progress,
+        overflow: getComputedStyle(content).getPropertyValue('--scroll-overflow'),
+        fade: getComputedStyle(content).getPropertyValue('--fact-fade'),
+      };
+    });
+    expect(end.viewportBottom - end.lastLine, JSON.stringify(end)).toBeGreaterThan(0);
 
     // Measure overflow
     const overflow = await page.evaluate(() => {
@@ -288,6 +478,53 @@ test.describe('Basic Layout Rendering', () => {
   test('should display the fixture artwork', async ({ page }) => {
     await page.goto(fixtureUrl('basic', 'black'));
     await expectFixture(page, 'basic');
+  });
+});
+
+test.describe('Background semantics', () => {
+  test('Basic applies solid colors and falls back from an unsupported URL override', async ({ page }) => {
+    const root = page.locator('.basic-layout');
+    await page.goto(fixtureUrl('basic', 'white'));
+    await expectFixture(page, 'basic');
+    await expect(root).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(root.locator('.title')).toHaveCSS('color', 'rgb(0, 0, 0)');
+
+    await page.goto(fixtureUrl('basic', 'blur-heavy'));
+    await expectFixture(page, 'basic');
+    await expect(root).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await expect(root.locator('.title')).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(root.locator('.artwork-bg')).toHaveCount(0);
+  });
+
+  test('Minimal keeps its artwork default and replaces artwork with an effect when supported', async ({ page }) => {
+    const root = page.locator('.minimal-layout');
+    await page.goto(fixtureUrl('minimal', 'white'));
+    await expectFixture(page, 'minimal');
+    await expect(root.locator('img.artwork')).toHaveCSS('object-fit', 'cover');
+    await expect(root.locator('.gradient-layer')).toHaveCount(0);
+
+    await page.goto(fixtureUrl('minimal', 'gradient-radial-corner'));
+    await expectFixture(page, 'minimal');
+    await expect(root.locator('img.artwork')).toHaveCount(0);
+    await expect(root.locator('.gradient-layer')).toHaveCSS('background-image', /^radial-gradient/);
+    await expect(root.locator('.title')).toHaveText('15 Step');
+  });
+
+  for (const layout of ['facts-overlay', 'facts-carousel'] as const) {
+    test(`${layout} retains its artwork treatment with a white override`, async ({ page }) => {
+      await page.goto(fixtureUrl(layout, 'white'));
+      await expectFixture(page, layout);
+      const root = page.locator(`.${layout}-layout`);
+      await expect(root).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+      const artwork = root.locator('.artwork-background img').last();
+      await expect(artwork).toHaveCSS('filter', layout === 'facts-overlay' ? 'none' : /^blur\(/);
+    });
+  }
+
+  test('Album Gallery retains a neutral backdrop with a white override', async ({ page }) => {
+    await page.goto(fixtureUrl('album-gallery', 'white'));
+    await expectFixture(page, 'album-gallery');
+    await expect(page.locator('.album-gallery-layout')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
   });
 });
 
