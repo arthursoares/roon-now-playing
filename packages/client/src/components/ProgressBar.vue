@@ -1,27 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { getProgressTransform } from '../utils/progress';
+import ProgressFill from './ProgressFill.vue';
+import type { PlaybackProgress } from '../utils/progress';
 
-const props = defineProps<{
-  progress: number;
-  currentTime: string;
-  duration: string;
+defineProps<{
+  playback: PlaybackProgress;
   showTime?: boolean;
 }>();
-
-const progressStyle = computed(() => ({
-  transform: getProgressTransform(props.progress),
-}));
 </script>
 
 <template>
   <div class="progress-bar-container">
     <div v-if="showTime" class="time-display">
-      <span class="current">{{ currentTime }}</span>
-      <span class="duration">{{ duration }}</span>
+      <span class="current">{{ playback.elapsed.value }}</span>
+      <span class="duration">{{ playback.duration.value }}</span>
     </div>
     <div class="progress-bar">
-      <div class="progress-fill" :style="progressStyle"></div>
+      <ProgressFill :percent="playback.percent" />
     </div>
   </div>
 </template>
@@ -48,13 +42,7 @@ const progressStyle = computed(() => ({
 }
 
 .progress-fill {
-  width: 100%;
-  height: 100%;
   background: var(--progress-bar-fill, rgba(255, 255, 255, 0.9));
   border-radius: 2px;
-  -webkit-transform-origin: left center;
-  transform-origin: left center;
-  transition: transform 0.1s linear;
-  will-change: transform;
 }
 </style>

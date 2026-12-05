@@ -73,3 +73,13 @@ Use git-native Lore trailers when useful, such as `Tested:`, `Not-tested:`,
 
 For a PR stack, each PR targets the preceding branch; the first targets `main`.
 Describe the problem, resulting behavior, validation, and stack order in each PR.
+
+Use the [PR template](.github/pull_request_template.md) and include proof scoped
+to the change. For display or UI changes, show matched **Before / After** captures
+under the same fixture, settings, and viewport; list dimensions and call out
+what changed. Prefer iPad landscape and a TV viewport for displays, adding
+portrait for responsive changes. For performance or internal changes, include a
+reproducible measurement or regression test; screenshots can demonstrate parity
+but cannot prove a reduction in rendering work. Link attachments or workflow
+artifacts from the PR, note retention where applicable, and keep routine
+screenshots and logs out of the merge diff.
