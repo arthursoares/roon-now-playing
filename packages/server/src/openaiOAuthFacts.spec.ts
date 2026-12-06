@@ -188,6 +188,12 @@ describe('OpenAIOAuthFactsProvider', () => {
     await expect(provider.generateFacts('a', 'b', 'c')).rejects.toThrow('unsupported tool call');
   });
 
+  it('accepts an event stream sent without a content type', async () => {
+    const stream = success().body!;
+    const { provider } = harness(vi.fn<typeof fetch>().mockResolvedValue(new Response(stream)));
+    await expect(provider.generateFacts('a', 'b', 'c')).resolves.toEqual(['First fact.', 'Second fact.']);
+  });
+
   it('rejects non-SSE and oversized responses', async () => {
     const cancel = vi.fn();
     const wrongTypeBody = new ReadableStream({ cancel });
