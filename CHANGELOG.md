@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.12.0] - 2026-12-06
+
+### Added
+
+- **Visualizer layout**: Twelve audio-reactive scenes driven by the meter helper, including cover-based scenes, VU and spectrum scenes, retro vacuum-fluorescent displays, a 3D terrain, and MilkDrop presets. Choose the scene and render quality (Performance, Balanced, or Full) per display in Admin, or with `?scene=` and `?renderScale=`, which take precedence. The renderer loads only when the layout opens. Browsers without WebGL2 show the artwork fallback.
+- **Experimental USB DAC meters**: Dedicated VU and Spectrum layouts, and compact meters in Detailed and Ambient (`?signal=stereo` or `?signal=spectrum`).
+- **Audio meter helper** (`roon-audio-signal` 0.1.0): A Linux helper on the playback device reads the PCM already going to the USB DAC and sends only levels, spectrum bands, and the DAC format. Roon's playback path is unchanged. Register one helper per Roon output in Admin, which shows each helper's machine name, address, last contact, and DAC format and can pause, resume, or disable it. The helper can find the server through DNS-SD (`--discover`) and installs as a bus-scoped systemd unit that can be turned off locally. The ARM64 bundle for this release, with its SHA-256 file, is attached to the GitHub release.
+- **Up Next, ratings, and favorites**: Themes show the next track, album rating, and album and track favorites from Roon. Ratings are read-only and come from a bundled reader for Roon's internal library API. A per-screen **Ratings and favorites** switch hides them while keeping Up Next.
+- **ChatGPT subscription facts**: The standard build includes **OpenAI (ChatGPT subscription)**. Sign in from Admin with a browser callback; tokens stay on the server.
+
+### Changed
+
+- Admin and Screen Configuration offer only the backgrounds each layout can use and explain fixed backdrops without overwriting the saved preference. Basic is limited to Black, White, and Dominant Color.
+- Refresh the OpenAI model pickers, recommending GPT-6 Luna, and update the optional Codex runtime to 0.173.0.
+- Isolate subsecond progress updates so playback ticks no longer rerender the display and its layout.
+
+### Fixed
+
+- Accept ChatGPT subscription event streams sent without a content type. Previously every subscription facts request failed.
+- Close WebSocket and HTTP connections during shutdown, with a bounded fallback, so the server stops promptly with displays connected.
+- Keep Admin observers out of display naming, persistence, and display-targeted operations.
+- Restore palette-based text and progress contrast in Detailed and Facts Columns. Long Facts Columns facts scroll and fade instead of overlapping the track metadata.
+
+### Upgrade notes
+
+- Keep existing configuration and artwork volumes. Older screen settings load with the new defaults: ratings and favorites on, and the default visualizer scene and quality.
+- Audio meters are off by default. Set `AUDIO_SIGNAL_ENABLED=true`, register one helper per Roon output in Admin, and install its token on the playback device. See `docs/audio-signal-pilot.md`. With Linux host networking, remove the port mapping and use the app's `PORT`.
+- Run the helper bundle attached to this release with the 1.12.0 server. Its `BUILD-INFO` records the matching app version and revision. It targets AArch64 Linux with glibc and `libcurl.so.4`; it was tested on DietPi with a Topping D10s at 44.1 and 192 kHz. Native DSD isn't supported.
+- Ratings and favorites use Roon's internal library API, which the public extension API does not expose. They have been checked on one Core with a single profile and may change with Core updates. If the reader cannot load, the server starts without it.
+- The subscription provider uses ChatGPT's experimental backend and stores credentials under `DATA_DIR/openai-oauth`. Keep that volume private. See `docs/openai-subscription.md`.
+
 ## [1.11.0] - 2026-09-06
 
 ### Added

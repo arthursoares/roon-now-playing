@@ -108,7 +108,7 @@ export class RoonClient extends EventEmitter {
     this.roon = new RoonApi({
       extension_id: 'com.github.roon-now-playing',
       display_name: 'Roon Now Playing',
-      display_version: '1.11.0',
+      display_version: '1.12.0',
       publisher: 'Arthur Soares',
       email: 'noreply@example.com',
       website: 'https://github.com/arthursoares/roon-now-playing',
