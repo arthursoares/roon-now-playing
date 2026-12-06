@@ -17,9 +17,11 @@ describe('ClientSettingsStore', () => {
   it('should persist and retrieve settings', () => {
     const store = new ClientSettingsStore(TEST_FILE);
     const settings: ClientSettings = {
-      layout: 'ambient' as const,
+      layout: 'visualizer',
       font: 'inter' as const,
       background: 'gradient-radial' as const,
+      scene: 'halo',
+      visualizerRenderScale: 0.75,
       zoneId: 'zone-1',
       zoneName: 'HiFi',
       fontScaleOverride: null,
@@ -84,6 +86,7 @@ describe('ClientSettingsStore', () => {
         zoneName: null,
         fontScaleOverride: null,
       },
+      'device-2': { layout: 'visualizer', scene: 'invalid', visualizerRenderScale: '0.75' },
     }));
 
     const store = new ClientSettingsStore(TEST_FILE);
@@ -93,7 +96,11 @@ describe('ClientSettingsStore', () => {
       enabledLayouts: null,
       lockInteractions: false,
       showRatingMetadata: true,
+      visualizerRenderScale: null,
     });
+    expect(store.get('device-1')?.scene).toBeUndefined();
+    expect(store.get('device-2')?.scene).toBeUndefined();
+    expect(store.get('device-2')?.visualizerRenderScale).toBeNull();
   });
 
   it('should delete settings', () => {

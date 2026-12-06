@@ -1,7 +1,7 @@
 // Native WebGL2 wireframe terrain. Spectrum history (24 bands × 128 rows at 30 Hz) ripples outward from a central
 // peak: distance from the centre = age, direction = band (bass toward the camera, mirrored left/right).
 import { BANDS } from '../signalModel';
-import { renderSize, TERRAIN_MIN_RENDER_SCALE, type EngineOptions, type VisualizerEngine } from './types';
+import { renderSize, type EngineOptions, type VisualizerEngine } from './types';
 
 const ROWS = 128;
 const GRID_X = 110;
@@ -97,8 +97,7 @@ export function createTerrainEngine(canvas: HTMLCanvasElement, options: EngineOp
 }
 
 function buildTerrain(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, options: EngineOptions): VisualizerEngine {
-  const { signal } = options;
-  const scale = Math.max(TERRAIN_MIN_RENDER_SCALE, options.renderScale);
+  const { signal, renderScale } = options;
 
   const program = gl.createProgram();
   if (!program) throw new Error('program allocation failed');
@@ -145,7 +144,7 @@ function buildTerrain(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, opt
   let lastPush = -Infinity;
   const row = new Uint8Array(BANDS);
   let disposed = false;
-  [canvas.width, canvas.height] = renderSize(options.width, options.height, scale);
+  [canvas.width, canvas.height] = renderSize(options.width, options.height, renderScale);
 
   return {
     render(now) {
@@ -181,7 +180,7 @@ function buildTerrain(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, opt
       gl.drawElements(gl.LINES, indices.length, gl.UNSIGNED_INT, 0);
     },
     resize(width, height) {
-      [canvas.width, canvas.height] = renderSize(width, height, scale);
+      [canvas.width, canvas.height] = renderSize(width, height, renderScale);
     },
     setCover() {},
     setTrackText() {},

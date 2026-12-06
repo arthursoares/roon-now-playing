@@ -1,5 +1,5 @@
 import { createApp, defineComponent, h, nextTick, provide, ref, shallowRef, type App } from 'vue';
-import type { AudioSignalFrame, Track, VisualizerScene } from '@roon-screen-cover/shared';
+import type { AudioSignalFrame, Track, VisualizerScene, VisualizerRenderScale } from '@roon-screen-cover/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUDIO_SIGNAL_CONTEXT } from '../components/audioSignal';
 import VisualizerLayout from './VisualizerLayout.vue';
@@ -117,12 +117,14 @@ describe('VisualizerLayout', () => {
 
   function mount(options: {
     scene?: VisualizerScene | null;
+    renderScale?: VisualizerRenderScale | null;
     playing?: boolean;
     signal?: AudioSignalFrame | null;
     currentTrack?: Track | null;
     artworkUrl?: string | null;
   } = {}) {
     const scene = ref<VisualizerScene | null>(options.scene === undefined ? 'echo-bloom' : options.scene);
+    const renderScale = ref(options.renderScale);
     const playing = ref(options.playing ?? true);
     const signal = shallowRef<AudioSignalFrame | null>(options.signal ?? null);
     const artworkUrl = ref<string | null>(options.artworkUrl === undefined ? '/api/artwork/in-rainbows' : options.artworkUrl);
@@ -131,6 +133,7 @@ describe('VisualizerLayout', () => {
         provide(AUDIO_SIGNAL_CONTEXT, { mode: ref(null), signal });
         return () => h(VisualizerLayout, {
           scene: scene.value,
+          renderScale: renderScale.value,
           track: options.currentTrack === undefined ? track : options.currentTrack,
           state: playing.value ? 'playing' : 'paused',
           isPlaying: playing.value,
@@ -142,7 +145,7 @@ describe('VisualizerLayout', () => {
       },
     }));
     app.mount(host);
-    return { scene, playing, signal, artworkUrl };
+    return { scene, renderScale, playing, signal, artworkUrl };
   }
 
   it('renders the layout root with a canvas and starts the engine for the scene', async () => {
@@ -166,6 +169,22 @@ describe('VisualizerLayout', () => {
     mount({ scene: null });
     await settle();
     expect(createEngineMock.mock.calls[0][0].id).toBe('echo-bloom');
+  });
+
+  it('restarts its engine with the selected render scale and returns to the default on reset', async () => {
+    const { renderScale } = mount({ renderScale: 0.75 });
+    await settle();
+    expect(createEngineMock.mock.calls[0][2].renderScale).toBe(0.75);
+
+    renderScale.value = 1;
+    await settle();
+    expect(engines[0].dispose).toHaveBeenCalledOnce();
+    expect(createEngineMock.mock.calls[1][2].renderScale).toBe(1);
+
+    renderScale.value = null;
+    await settle();
+    expect(engines[1].dispose).toHaveBeenCalledOnce();
+    expect(createEngineMock.mock.calls[2][2].renderScale).toBe(0.5);
   });
 
   it('shows title, artist and progress under the cover for "under" scenes', async () => {
@@ -240,6 +259,7 @@ describe('VisualizerLayout', () => {
     expect(engines[0].dispose).toHaveBeenCalledTimes(1);
     expect(createEngineMock).toHaveBeenCalledTimes(2);
     expect(createEngineMock.mock.calls[1][0].id).toBe('terrain');
+    expect(createEngineMock.mock.calls[1][2].renderScale).toBe(0.75);
     const secondCanvas = host.querySelector('.visualizer-canvas');
     expect(secondCanvas).not.toBeNull();
     expect(secondCanvas).not.toBe(firstCanvas);

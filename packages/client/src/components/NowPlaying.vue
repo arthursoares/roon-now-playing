@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onUnmounted, watch } from 'vue';
-import type { Zone, NowPlaying as NowPlayingType, LayoutType, BackgroundType, RecentAlbum, VisualizerScene } from '@roon-screen-cover/shared';
+import type {
+  Zone, NowPlaying as NowPlayingType, LayoutType, BackgroundType, RecentAlbum, VisualizerScene, VisualizerRenderScale,
+} from '@roon-screen-cover/shared';
 import { useNowPlaying } from '../composables/useNowPlaying';
 import type { PlaybackProgress } from '../utils/progress';
 import MinimalLayout from '../layouts/MinimalLayout.vue';
@@ -24,6 +26,7 @@ const props = withDefaults(defineProps<{
   layout: LayoutType;
   background: BackgroundType;
   scene?: VisualizerScene | null;
+  renderScale?: VisualizerRenderScale | null;
   lockInteractions?: boolean;
 }>(), {
   albumHistory: () => [],
@@ -134,7 +137,7 @@ onUnmounted(clearPendingClick);
         : layout === 'vu' || layout === 'spectrum'
           ? { playback, kind: layout }
           : layout === 'visualizer'
-            ? { playback, scene }
+            ? { playback, scene, renderScale }
             : layout === 'cover' || layout === 'fullscreen' ? {} : { playback }"
     />
   </div>

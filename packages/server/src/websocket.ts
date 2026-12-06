@@ -1,6 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Server } from 'http';
 import type { IncomingMessage } from 'http';
+import { isVisualizerScene, isVisualizerRenderScale } from '@roon-screen-cover/shared';
 import type {
   ClientMessage,
   ClientMetadataMessage,
@@ -15,6 +16,8 @@ import type {
   LayoutType,
   FontType,
   BackgroundType,
+  VisualizerScene,
+  VisualizerRenderScale,
   ClientMetadata,
   ServerClientsListMessage,
   ServerClientConnectedMessage,
@@ -41,6 +44,8 @@ interface ClientState {
   layout: LayoutType;
   font: FontType;
   background: BackgroundType;
+  scene?: VisualizerScene;
+  visualizerRenderScale?: VisualizerRenderScale | null;
   subscribedZoneId: string | null;
   subscribedZoneName: string | null;
   connectedAt: number;
@@ -435,15 +440,20 @@ export class WebSocketManager {
 
     if (clientState.isAdmin) return;
 
+    const storedSettings = this.clientSettingsStore?.get(deviceId);
+    // URL overrides can show up in metadata. Adopt client preferences only
+    // when the server does not already have a saved value to replay.
+    if (storedSettings?.scene !== undefined) clientState.scene = storedSettings.scene;
+    else if (isVisualizerScene(message.scene)) clientState.scene = message.scene;
+    if (storedSettings) clientState.visualizerRenderScale = storedSettings.visualizerRenderScale;
+    else if (isVisualizerRenderScale(message.visualizerRenderScale) || message.visualizerRenderScale === null) {
+      clientState.visualizerRenderScale = message.visualizerRenderScale;
+    }
+
     // Server-authoritative config — display clients only. Admin connections are
     // skipped: they aren't displays and, if they share a device ID with the
     // display page (same browser/origin), would clobber its stored settings.
     if (this.clientSettingsStore && !clientState.isAdmin) {
-      // Read stored settings BEFORE persisting, so a (re)connecting client has
-      // its saved server-authoritative settings replayed rather than silently
-      // overwritten by whatever it just reported.
-      const storedSettings = this.clientSettingsStore.get(deviceId);
-
       // On first connect, always push the complete authoritative record. Some
       // settings are absent from client metadata, so equality cannot establish
       // that stale browser preferences have already been cleared.
@@ -453,6 +463,8 @@ export class WebSocketManager {
           layout: storedSettings.layout,
           font: storedSettings.font,
           background: storedSettings.background,
+          scene: storedSettings.scene,
+          visualizerRenderScale: storedSettings.visualizerRenderScale,
           zoneId: storedSettings.zoneId ?? undefined,
           zoneName: storedSettings.zoneName ?? undefined,
           fontScaleOverride: storedSettings.fontScaleOverride,
@@ -480,6 +492,8 @@ export class WebSocketManager {
         layout: clientState.layout,
         font: clientState.font,
         background: clientState.background,
+        scene: clientState.scene,
+        visualizerRenderScale: clientState.visualizerRenderScale,
         zoneId: clientState.subscribedZoneId,
         zoneName: clientState.subscribedZoneName,
         fontScaleOverride: clientState.fontScaleOverride ?? null,
@@ -662,6 +676,8 @@ export class WebSocketManager {
       layout: clientState.layout,
       font: clientState.font,
       background: clientState.background,
+      scene: clientState.scene,
+      visualizerRenderScale: clientState.visualizerRenderScale,
       zoneId: clientState.subscribedZoneId,
       zoneName: clientState.subscribedZoneName,
       connectedAt: clientState.connectedAt,
@@ -725,7 +741,7 @@ export class WebSocketManager {
 
   pushSettingsToClient(
     clientId: string,
-    settings: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; enabledLayouts?: LayoutType[] | null; lockInteractions?: boolean; showRatingMetadata?: boolean }
+    settings: Omit<ServerRemoteSettingsMessage, 'type' | 'zoneName'>
   ): boolean {
     const clientState = this.clientsById.get(clientId);
     if (!clientState) {
@@ -747,6 +763,8 @@ export class WebSocketManager {
       layout: settings.layout,
       font: settings.font,
       background: settings.background,
+      scene: settings.scene,
+      visualizerRenderScale: settings.visualizerRenderScale,
       zoneId: settings.zoneId,
       zoneName,
       fontScaleOverride: settings.fontScaleOverride,
@@ -768,6 +786,8 @@ export class WebSocketManager {
       if (settings.layout) conn.layout = settings.layout;
       if (settings.font) conn.font = settings.font;
       if (settings.background) conn.background = settings.background;
+      if (settings.scene !== undefined) conn.scene = settings.scene;
+      if (settings.visualizerRenderScale !== undefined) conn.visualizerRenderScale = settings.visualizerRenderScale;
       if (settings.zoneId) {
         this.setClientZone(conn, settings.zoneId);
         conn.subscribedZoneName = zoneName || null;
@@ -797,6 +817,8 @@ export class WebSocketManager {
         layout: clientState.layout,
         font: clientState.font,
         background: clientState.background,
+        scene: clientState.scene,
+        visualizerRenderScale: clientState.visualizerRenderScale,
         zoneId: clientState.subscribedZoneId,
         zoneName: clientState.subscribedZoneName,
         fontScaleOverride: clientState.fontScaleOverride ?? null,

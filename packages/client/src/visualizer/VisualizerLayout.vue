@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { BackgroundType, PlaybackState, Track, VisualizerScene } from '@roon-screen-cover/shared';
+import type { BackgroundType, PlaybackState, Track, VisualizerScene, VisualizerRenderScale } from '@roon-screen-cover/shared';
 import NowPlayingStrip from '../components/NowPlayingStrip.vue';
 import ProgressBar from '../components/ProgressBar.vue';
 import { AUDIO_SIGNAL_CONTEXT, formatAudioSignalOutput } from '../components/audioSignal';
 import type { PlaybackProgress } from '../utils/progress';
 import { createEngine, type VisualizerEngine } from './engines';
-import { DEFAULT_RENDER_SCALE } from './engines/types';
+import { DEFAULT_RENDER_SCALE, TERRAIN_DEFAULT_RENDER_SCALE } from './engines/types';
 import { paletteFromCanvas } from './palette';
 import { resolveScene } from './scenes';
 import { SignalModel } from './signalModel';
@@ -16,6 +16,7 @@ import VisualizerFallback from './VisualizerFallback.vue';
 
 const props = defineProps<{
   scene: VisualizerScene | null;
+  renderScale?: VisualizerRenderScale | null;
   track: Track | null;
   state: PlaybackState;
   isPlaying: boolean;
@@ -32,6 +33,8 @@ const FONT_CHECK_MS = 1000;
 
 const signalContext = inject(AUDIO_SIGNAL_CONTEXT, null);
 const definition = computed(() => resolveScene(props.scene));
+const renderScale = computed(() => props.renderScale ??
+  (definition.value.engine === 'terrain' ? TERRAIN_DEFAULT_RENDER_SCALE : DEFAULT_RENDER_SCALE));
 const activeFrame = computed(() => (props.isPlaying ? signalContext?.signal.value ?? null : null));
 const signalOutput = computed(() => (activeFrame.value ? formatAudioSignalOutput(activeFrame.value) : ''));
 const fallbackStatus = computed(() => {
@@ -160,7 +163,7 @@ async function startEngine(): Promise<void> {
     const created = await createEngine(definition.value, canvas, {
       signal,
       synth,
-      renderScale: DEFAULT_RENDER_SCALE,
+      renderScale: renderScale.value,
       fontFamily: fontFamily(),
       width: rect.width || window.innerWidth,
       height: rect.height || window.innerHeight,
@@ -212,7 +215,7 @@ watch(activeFrame, (frame) => {
     engine?.setSampleRate(rateLabel);
   }
 }, { immediate: true, flush: 'sync' });
-watch(() => definition.value.id, () => { void restartEngine(); });
+watch([() => definition.value.id, renderScale], () => { void restartEngine(); });
 watch(() => props.artworkUrl, (url) => { void loadCover(url); });
 watch(trackText, (text) => engine?.setTrackText(text));
 

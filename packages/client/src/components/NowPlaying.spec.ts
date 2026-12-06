@@ -1,5 +1,5 @@
 import { createApp, defineComponent, h, nextTick, provide, ref, shallowRef, type App, type Ref } from 'vue';
-import type { AudioSignalFrame, LayoutType, NowPlaying as NowPlayingType, VisualizerScene } from '@roon-screen-cover/shared';
+import type { AudioSignalFrame, LayoutType, NowPlaying as NowPlayingType, VisualizerScene, VisualizerRenderScale } from '@roon-screen-cover/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NowPlaying from './NowPlaying.vue';
 import { AUDIO_SIGNAL_CONTEXT } from './audioSignal';
@@ -10,8 +10,10 @@ vi.mock('../visualizer/VisualizerLayout.vue', async () => {
     // defineAsyncComponent probes the module shape; without __esModule the strict mock throws.
     __esModule: true,
     default: defineComponent({
-      props: ['scene'],
-      setup: (props) => () => h('div', { class: 'visualizer-layout', 'data-scene': props.scene }),
+      props: ['scene', 'renderScale'],
+      setup: (props) => () => h('div', {
+        class: 'visualizer-layout', 'data-scene': props.scene, 'data-render-scale': props.renderScale,
+      }),
     }),
   };
 });
@@ -42,6 +44,7 @@ describe('NowPlaying tap controls', () => {
   function mount(options: {
     layout?: LayoutType;
     scene?: VisualizerScene;
+    renderScale?: VisualizerRenderScale;
     nowPlaying?: NowPlayingType | null;
     signal?: AudioSignalFrame | null;
     beforeUpdate?: (component: string | undefined) => void;
@@ -57,6 +60,7 @@ describe('NowPlaying tap controls', () => {
           zone: { id: 'zone', display_name: 'Test Zone' },
           layout: options.layout ?? 'detailed',
           scene: options.scene,
+          renderScale: options.renderScale,
           background: 'black',
           lockInteractions: lockInteractions.value,
           onCycleLayout: cycleLayout,
@@ -199,12 +203,13 @@ describe('NowPlaying tap controls', () => {
     ['spectrum', '.spectrum-layout'],
     ['visualizer', '.visualizer-layout'],
   ] as const)('routes the %s layout to its display component', async (layout, selector) => {
-    mount({ layout, scene: 'halo' });
+    mount({ layout, scene: 'halo', renderScale: 0.75 });
 
     await vi.dynamicImportSettled();
     expect(host.querySelector(selector)).not.toBeNull();
     if (layout === 'visualizer') {
       expect(host.querySelector(selector)?.getAttribute('data-scene')).toBe('halo');
+      expect(host.querySelector(selector)?.getAttribute('data-render-scale')).toBe('0.75');
     }
   });
 });

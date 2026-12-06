@@ -1,4 +1,4 @@
-import { createApp, defineComponent, h, type App, type Ref } from 'vue';
+import { createApp, defineComponent, h, ref, type App, type Ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueTrack, RecentAlbum } from '@roon-screen-cover/shared';
 import { useWebSocket, type WebSocketState } from './useWebSocket';
@@ -39,7 +39,9 @@ describe('useWebSocket', () => {
 
     app = createApp(defineComponent({
       setup() {
-        const socket = useWebSocket({ onRemoteSettings, includeQueue: true });
+        const socket = useWebSocket({
+          onRemoteSettings, includeQueue: true, scene: ref('halo'), visualizerRenderScale: ref(0.75),
+        });
         state = socket.state;
         upNext = socket.upNext;
         subscribeToZone = socket.subscribeToZone;
@@ -53,6 +55,19 @@ describe('useWebSocket', () => {
     app?.unmount();
     app = null;
     vi.unstubAllGlobals();
+  });
+
+  it('reports the visualizer preferences in metadata and forwards remote settings', () => {
+    const socket = MockWebSocket.instances[0];
+    socket.onopen?.();
+    expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({
+      type: 'client_metadata', scene: 'halo', visualizerRenderScale: 0.75,
+    });
+
+    socket.receive({ type: 'remote_settings', scene: 'liquid', visualizerRenderScale: null });
+    expect(onRemoteSettings).toHaveBeenCalledWith(expect.objectContaining({
+      scene: 'liquid', visualizerRenderScale: null,
+    }));
   });
 
   it('keeps server order and replaces history only for the subscribed zone', () => {
@@ -220,13 +235,15 @@ describe('useWebSocket', () => {
     expect(socket.onclose).toBeNull();
   });
 
-  it('clears local scene and interaction lock preferences when the server resets the client', () => {
+  it('clears local visualizer and interaction lock preferences when the server resets the client', () => {
     localStorage.setItem('roon-screen-cover:lock-interactions', 'true');
     localStorage.setItem('roon-screen-cover:scene', 'halo');
+    localStorage.setItem('roon-screen-cover:visualizer-render-scale', '0.75');
 
     MockWebSocket.instances[0].receive({ type: 'client_reset' });
 
     expect(localStorage.getItem('roon-screen-cover:lock-interactions')).toBeNull();
     expect(localStorage.getItem('roon-screen-cover:scene')).toBeNull();
+    expect(localStorage.getItem('roon-screen-cover:visualizer-render-scale')).toBeNull();
   });
 });

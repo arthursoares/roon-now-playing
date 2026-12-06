@@ -3,8 +3,8 @@ import type { WaveformSynth } from '../waveform';
 
 /** Fraction of the layout's device-pixel size Butterchurn renders at. */
 export const DEFAULT_RENDER_SCALE = 0.5;
-/** The terrain is cheap but wireframe lines alias badly; it never renders below this scale. */
-export const TERRAIN_MIN_RENDER_SCALE = 0.75;
+/** Terrain defaults to a higher resolution to reduce wireframe aliasing. */
+export const TERRAIN_DEFAULT_RENDER_SCALE = 0.75;
 export const MAX_PIXEL_RATIO = 2;
 
 export interface EngineOptions {

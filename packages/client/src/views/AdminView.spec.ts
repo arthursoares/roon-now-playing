@@ -108,6 +108,30 @@ describe('Admin source authentication', () => {
     expect(checkboxes[checkboxes.length - 1]?.checked).toBe(false);
   });
 
+  it('shows visualizer controls only for visualizer displays and can reset render quality', async () => {
+    container.querySelector<HTMLButtonElement>('.nav-item')!.click();
+    await nextTick();
+    expect(container.querySelector('#scene-display-1')).toBeNull();
+    expect(container.querySelector('#render-quality-display-1')).toBeNull();
+
+    mockClients.value = [{ ...mockClients.value[0], layout: 'visualizer', scene: 'halo', visualizerRenderScale: 0.75 }];
+    app.unmount();
+    app = createApp(AdminView);
+    app.mount(container);
+    await nextTick();
+
+    const scene = container.querySelector<HTMLSelectElement>('#scene-display-1')!;
+    const quality = container.querySelector<HTMLSelectElement>('#render-quality-display-1')!;
+    expect(scene.selectedOptions[0].textContent).toBe('Halo');
+    expect(quality.selectedOptions[0].textContent).toBe('Balanced');
+    quality.value = '';
+    quality.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/admin/clients/display-1/push',
+      expect.objectContaining({ body: JSON.stringify({ visualizerRenderScale: null }) }),
+    );
+  });
+
   it('keeps protection enabled and displays rejected requests', async () => {
     await enterKey('wrong-secret');
     fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ message: 'Invalid or missing API key' }) });

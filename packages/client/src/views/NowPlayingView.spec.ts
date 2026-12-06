@@ -44,6 +44,7 @@ vi.mock('../composables/usePreferences', async () => {
     font: ref('system'),
     background: ref('black'),
     scene: ref('halo'),
+    visualizerRenderScale: ref(0.75),
     enabledLayouts: ref(null),
     saveZonePreference: vi.fn(),
     saveLayoutPreference,
@@ -65,13 +66,14 @@ vi.mock('../components/ZonePicker.vue', async () => {
 vi.mock('../components/NowPlaying.vue', async () => {
   const { defineComponent, h } = await import('vue');
   return { default: defineComponent({
-    props: ['layout', 'scene'],
+    props: ['layout', 'scene', 'renderScale'],
     emits: ['cycle-layout', 'change-zone'],
     setup(props, { emit }) {
       return () => h('button', {
         class: 'rendered-layout',
         'data-layout': props.layout,
         'data-scene': props.scene,
+        'data-render-scale': props.renderScale,
         onClick: () => emit('cycle-layout'),
         onDblclick: () => emit('change-zone'),
       });
@@ -119,8 +121,9 @@ describe('NowPlayingView Smart Idle layout', () => {
     expect(updateMetadata).not.toHaveBeenCalled();
   });
 
-  it('passes the display scene preference to NowPlaying', () => {
+  it('passes the display visualizer preferences to NowPlaying', () => {
     expect(host.querySelector('.rendered-layout')?.getAttribute('data-scene')).toBe('halo');
+    expect(host.querySelector('.rendered-layout')?.getAttribute('data-render-scale')).toBe('0.75');
   });
 
   it('suppresses a long-touch release but allows the next intentional click', async () => {

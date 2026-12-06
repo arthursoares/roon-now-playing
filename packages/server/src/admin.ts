@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import type { WebSocketManager } from './websocket.js';
-import type { LayoutType, FontType, BackgroundType } from '@roon-screen-cover/shared';
-import { LAYOUTS, FONTS, BACKGROUNDS } from '@roon-screen-cover/shared';
+import {
+  LAYOUTS, FONTS, BACKGROUNDS, VISUALIZER_SCENES, VISUALIZER_RENDER_SCALES,
+  isVisualizerScene, isVisualizerRenderScale, type ServerRemoteSettingsMessage,
+} from '@roon-screen-cover/shared';
 import { logger } from './logger.js';
 import { loadDisplaySettings, saveDisplaySettings, validateDisplaySettingsUpdate } from './display-settings.js';
 
@@ -56,17 +58,10 @@ export function createAdminRouter(wsManager: WebSocketManager): Router {
   // Push settings to client
   router.post('/clients/:clientId/push', (req, res) => {
     const { clientId } = req.params;
-    const { layout, font, background, zoneId, fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions, showRatingMetadata } = req.body as {
-      layout?: LayoutType;
-      font?: FontType;
-      background?: BackgroundType;
-      zoneId?: string;
-      fontScaleOverride?: number | null;
-      artworkScaleOverride?: number | null;
-      enabledLayouts?: LayoutType[] | null;
-      lockInteractions?: boolean;
-      showRatingMetadata?: boolean;
-    };
+    const {
+      layout, font, background, scene, visualizerRenderScale, zoneId,
+      fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions, showRatingMetadata,
+    } = req.body as Omit<ServerRemoteSettingsMessage, 'type' | 'zoneName'>;
 
     // Validate layout
     if (layout !== undefined && !(LAYOUTS as readonly string[]).includes(layout)) {
@@ -83,6 +78,16 @@ export function createAdminRouter(wsManager: WebSocketManager): Router {
     // Validate background
     if (background !== undefined && !(BACKGROUNDS as readonly string[]).includes(background)) {
       res.status(400).json({ error: `Invalid background. Must be one of: ${BACKGROUNDS.join(', ')}` });
+      return;
+    }
+
+    if (scene !== undefined && !isVisualizerScene(scene)) {
+      res.status(400).json({ error: `Invalid scene. Must be one of: ${VISUALIZER_SCENES.join(', ')}` });
+      return;
+    }
+
+    if (visualizerRenderScale !== undefined && visualizerRenderScale !== null && !isVisualizerRenderScale(visualizerRenderScale)) {
+      res.status(400).json({ error: `visualizerRenderScale must be one of: ${VISUALIZER_RENDER_SCALES.join(', ')}, or null` });
       return;
     }
 
@@ -128,15 +133,19 @@ export function createAdminRouter(wsManager: WebSocketManager): Router {
       return;
     }
 
-    if (layout === undefined && font === undefined && background === undefined && zoneId === undefined && fontScaleOverride === undefined && artworkScaleOverride === undefined && enabledLayouts === undefined && lockInteractions === undefined && showRatingMetadata === undefined) {
+    const settings = {
+      layout, font, background, scene, visualizerRenderScale, zoneId,
+      fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions, showRatingMetadata,
+    };
+    if (Object.values(settings).every((value) => value === undefined)) {
       res.status(400).json({ error: 'At least one setting is required' });
       return;
     }
 
-    const success = wsManager.pushSettingsToClient(clientId, { layout, font, background, zoneId, fontScaleOverride, artworkScaleOverride, enabledLayouts, lockInteractions, showRatingMetadata });
+    const success = wsManager.pushSettingsToClient(clientId, settings);
     if (success) {
       logger.info(
-        `Pushed settings to ${clientId}: layout=${layout}, font=${font}, background=${background}, zoneId=${zoneId}, fontScaleOverride=${fontScaleOverride}, artworkScaleOverride=${artworkScaleOverride}, enabledLayouts=${enabledLayouts}, lockInteractions=${lockInteractions}, showRatingMetadata=${showRatingMetadata}`
+        `Pushed settings to ${clientId}: layout=${layout}, font=${font}, background=${background}, scene=${scene}, visualizerRenderScale=${visualizerRenderScale}, zoneId=${zoneId}, fontScaleOverride=${fontScaleOverride}, artworkScaleOverride=${artworkScaleOverride}, enabledLayouts=${enabledLayouts}, lockInteractions=${lockInteractions}, showRatingMetadata=${showRatingMetadata}`
       );
       res.json({ success: true });
     } else {

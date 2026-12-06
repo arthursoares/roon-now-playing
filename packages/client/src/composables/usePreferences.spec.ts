@@ -206,6 +206,46 @@ describe('usePreferences', () => {
         expect(scene.value).toBe('kaleidoscope');
       });
     });
+
+    it.each([
+      ['/?renderScale=0.5', '0.75', 0.5],
+      ['/?renderScale=1', '0.75', 1],
+      ['/?renderScale=0.8', '0.75', 0.75],
+      ['/?renderScale=0.8', '0.8', null],
+    ])('loads render quality from %s with stored value %s', (url, stored, expected) => {
+      window.history.replaceState({}, '', url);
+      localStorage.setItem('roon-screen-cover:visualizer-render-scale', stored);
+
+      withPreferences(({ visualizerRenderScale }) => expect(visualizerRenderScale.value).toBe(expected));
+    });
+
+    it('applies a URL render scale without storing it', () => {
+      const key = 'roon-screen-cover:visualizer-render-scale';
+      localStorage.setItem(key, '0.75');
+      window.history.replaceState({}, '', '/?renderScale=1');
+      withPreferences(({ visualizerRenderScale, reapplyUrlParams }) => {
+        expect(visualizerRenderScale.value).toBe(1);
+        reapplyUrlParams();
+        expect(visualizerRenderScale.value).toBe(1);
+        expect(localStorage.getItem(key)).toBe('0.75');
+      });
+
+      window.history.replaceState({}, '', '/');
+      withPreferences(({ visualizerRenderScale }) => expect(visualizerRenderScale.value).toBe(0.75));
+    });
+
+    it('saves and clears a custom render scale', () => {
+      const key = 'roon-screen-cover:visualizer-render-scale';
+      withPreferences(({ saveVisualizerRenderScalePreference, visualizerRenderScale }) => {
+        expect(visualizerRenderScale.value).toBeNull();
+        saveVisualizerRenderScalePreference(0.75);
+        expect(visualizerRenderScale.value).toBe(0.75);
+        expect(localStorage.getItem(key)).toBe('0.75');
+        saveVisualizerRenderScalePreference(null);
+        expect(visualizerRenderScale.value).toBeNull();
+        expect(localStorage.getItem(key)).toBeNull();
+      });
+    });
   });
 
   it('should default lockInteractions to false', () => {

@@ -1,7 +1,8 @@
 import { ref, watch, onMounted } from 'vue';
 import {
   LAYOUTS, FONTS, BACKGROUNDS, DEFAULT_VISUALIZER_SCENE, isVisualizerScene,
-  type LayoutType, type FontType, type BackgroundType, type VisualizerScene,
+  VISUALIZER_RENDER_SCALES, isVisualizerRenderScale,
+  type LayoutType, type FontType, type BackgroundType, type VisualizerScene, type VisualizerRenderScale,
 } from '@roon-screen-cover/shared';
 
 const STORAGE_KEY_ZONE = 'roon-screen-cover:zone';
@@ -9,6 +10,7 @@ const STORAGE_KEY_LAYOUT = 'roon-screen-cover:layout';
 const STORAGE_KEY_FONT = 'roon-screen-cover:font';
 const STORAGE_KEY_BACKGROUND = 'roon-screen-cover:background';
 const STORAGE_KEY_SCENE = 'roon-screen-cover:scene';
+const STORAGE_KEY_RENDER_SCALE = 'roon-screen-cover:visualizer-render-scale';
 const STORAGE_KEY_ENABLED_LAYOUTS = 'roon-screen-cover:enabled-layouts';
 const STORAGE_KEY_LOCK_INTERACTIONS = 'roon-screen-cover:lock-interactions';
 
@@ -36,12 +38,17 @@ function isValidEnabledLayouts(value: string | null): LayoutType[] | null {
   }
 }
 
+function parseRenderScale(value: string | null): VisualizerRenderScale | undefined {
+  return VISUALIZER_RENDER_SCALES.find((scale) => String(scale) === value);
+}
+
 export function usePreferences() {
   const preferredZone = ref<string | null>(null);
   const layout = ref<LayoutType>('detailed');
   const font = ref<FontType>('system');
   const background = ref<BackgroundType>('black');
   const scene = ref<VisualizerScene>(DEFAULT_VISUALIZER_SCENE);
+  const visualizerRenderScale = ref<VisualizerRenderScale | null>(null);
   const enabledLayouts = ref<LayoutType[] | null>(null);
   const lockInteractions = ref<boolean>(false);
 
@@ -59,6 +66,7 @@ export function usePreferences() {
       font: isValidFont(fontParam) ? fontParam : null,
       background: isValidBackground(backgroundParam) ? backgroundParam : null,
       scene: isVisualizerScene(sceneParam) ? sceneParam : null,
+      renderScale: parseRenderScale(params.get('renderScale')),
     };
   }
 
@@ -113,6 +121,13 @@ export function usePreferences() {
       scene.value = isVisualizerScene(stored) ? stored : DEFAULT_VISUALIZER_SCENE;
     }
 
+    // Like the other URL overrides, ?renderScale= applies to this page only and is never stored.
+    if (urlParams.renderScale !== undefined) {
+      visualizerRenderScale.value = urlParams.renderScale;
+    } else {
+      visualizerRenderScale.value = parseRenderScale(localStorage.getItem(STORAGE_KEY_RENDER_SCALE)) ?? null;
+    }
+
     // Enabled layouts: localStorage only (no URL param)
     const storedLayouts = localStorage.getItem(STORAGE_KEY_ENABLED_LAYOUTS);
     enabledLayouts.value = isValidEnabledLayouts(storedLayouts);
@@ -147,12 +162,20 @@ export function usePreferences() {
     localStorage.setItem(STORAGE_KEY_SCENE, newScene);
   }
 
+  function saveVisualizerRenderScalePreference(scale: VisualizerRenderScale | null): void {
+    if (scale !== null && !isVisualizerRenderScale(scale)) return;
+    visualizerRenderScale.value = scale;
+    if (scale === null) localStorage.removeItem(STORAGE_KEY_RENDER_SCALE);
+    else localStorage.setItem(STORAGE_KEY_RENDER_SCALE, String(scale));
+  }
+
   function reapplyUrlParams(): void {
     const urlParams = getUrlParams();
     if (urlParams.layout) layout.value = urlParams.layout;
     if (urlParams.font) font.value = urlParams.font;
     if (urlParams.background) background.value = urlParams.background;
     if (urlParams.scene) scene.value = urlParams.scene;
+    if (urlParams.renderScale !== undefined) visualizerRenderScale.value = urlParams.renderScale;
   }
 
   function clearZonePreference(): void {
@@ -208,11 +231,13 @@ export function usePreferences() {
     font,
     background,
     scene,
+    visualizerRenderScale,
     saveZonePreference,
     saveLayoutPreference,
     saveFontPreference,
     saveBackgroundPreference,
     saveScenePreference,
+    saveVisualizerRenderScalePreference,
     clearZonePreference,
     enabledLayouts,
     saveEnabledLayoutsPreference,

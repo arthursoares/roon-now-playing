@@ -14,6 +14,9 @@ import {
   DEFAULT_FACTS_PROMPT,
   DEFAULT_DISPLAY_SETTINGS,
   DEFAULT_MAX_OUTPUT_TOKENS,
+  DEFAULT_VISUALIZER_SCENE,
+  VISUALIZER_SCENES,
+  VISUALIZER_RENDER_SCALES,
   DEFAULT_OPENAI_REASONING_EFFORT,
   MAX_OUTPUT_TOKENS,
   MIN_OUTPUT_TOKENS,
@@ -23,6 +26,8 @@ import {
   getRecommendedFactsOutputTokens,
   type OpenAIReasoningEffort,
   type LayoutType,
+  type VisualizerScene,
+  type VisualizerRenderScale,
   type FontType,
   type BackgroundType,
   type ClientMetadata,
@@ -31,10 +36,31 @@ import {
   type FactsResearchMetrics,
   type CodexCapabilities,
   type DisplaySettings,
+  type ServerRemoteSettingsMessage,
 } from '@roon-screen-cover/shared';
 import { getBackgroundOptions, getBackgroundHint, getBackgroundDisplayName, getEffectiveBackground, getLayoutDisplayName, LAYOUT_DESCRIPTIONS } from '../utils/layoutOptions';
 
 const { state: wsState } = useWebSocket({ isAdmin: true });
+
+const sceneNames: Record<VisualizerScene, string> = {
+  'echo-bloom': 'Echo Bloom',
+  kaleidoscope: 'Kaleidoscope',
+  liquid: 'Liquid',
+  horizon: 'Horizon',
+  'analog-vu': 'Analog VU',
+  halo: 'Halo',
+  'led-ladder': 'LED Ladder',
+  aurora: 'Aurora',
+  vfd: 'VFD',
+  'vfd-amber': 'VFD Amber',
+  terrain: 'Terrain',
+  milkdrop: 'MilkDrop',
+};
+const renderQualityNames: Record<VisualizerRenderScale, string> = {
+  0.5: 'Performance',
+  0.75: 'Balanced',
+  1: 'Full',
+};
 
 // Navigation
 const activeSection = ref<'clients' | 'facts' | 'test' | 'sources' | 'display'>('clients');
@@ -292,7 +318,7 @@ async function saveName(clientId: string): Promise<void> {
 
 async function pushSetting(
   clientId: string,
-  setting: { layout?: LayoutType; font?: FontType; background?: BackgroundType; zoneId?: string; fontScaleOverride?: number | null; artworkScaleOverride?: number | null; lockInteractions?: boolean; showRatingMetadata?: boolean }
+  setting: Omit<ServerRemoteSettingsMessage, 'type' | 'zoneName'>
 ): Promise<void> {
   pushing.value[clientId] = true;
   try {
@@ -306,6 +332,12 @@ async function pushSetting(
   } finally {
     pushing.value[clientId] = false;
   }
+}
+
+function changeRenderQuality(clientId: string, event: Event): void {
+  const value = (event.target as HTMLSelectElement).value;
+  const scale = VISUALIZER_RENDER_SCALES.find((scale) => String(scale) === value);
+  if (value === '' || scale !== undefined) void pushSetting(clientId, { visualizerRenderScale: scale ?? null });
 }
 
 function getFontDisplayName(font: FontType): string {
@@ -1096,6 +1128,34 @@ onUnmounted(() => {
                 </select>
                 <p class="field-hint">{{ LAYOUT_DESCRIPTIONS[client.layout] }}</p>
               </div>
+
+              <template v-if="client.layout === 'visualizer'">
+                <div class="setting-group">
+                  <label class="setting-label" :for="`scene-${client.clientId}`">Scene</label>
+                  <select
+                    :id="`scene-${client.clientId}`"
+                    :value="client.scene ?? DEFAULT_VISUALIZER_SCENE"
+                    :disabled="pushing[client.clientId]"
+                    class="setting-select"
+                    @change="(e) => pushSetting(client.clientId, { scene: (e.target as HTMLSelectElement).value as VisualizerScene })"
+                  >
+                    <option v-for="scene in VISUALIZER_SCENES" :key="scene" :value="scene">{{ sceneNames[scene] }}</option>
+                  </select>
+                </div>
+                <div class="setting-group">
+                  <label class="setting-label" :for="`render-quality-${client.clientId}`">Render quality</label>
+                  <select
+                    :id="`render-quality-${client.clientId}`"
+                    :value="client.visualizerRenderScale ?? ''"
+                    :disabled="pushing[client.clientId]"
+                    class="setting-select"
+                    @change="changeRenderQuality(client.clientId, $event)"
+                  >
+                    <option value="">Default</option>
+                    <option v-for="scale in VISUALIZER_RENDER_SCALES" :key="scale" :value="scale">{{ renderQualityNames[scale] }}</option>
+                  </select>
+                </div>
+              </template>
 
               <div class="setting-group">
                 <label class="setting-label">Font</label>

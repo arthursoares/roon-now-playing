@@ -1,13 +1,16 @@
 import fs from 'fs';
 import path from 'path';
 import { logger } from './logger.js';
-import type { PersistedClientSettings } from '@roon-screen-cover/shared';
+import { isVisualizerScene, isVisualizerRenderScale, type PersistedClientSettings, type VisualizerRenderScale } from '@roon-screen-cover/shared';
 
 const DATA_DIR = process.env.DATA_DIR || './config';
 const DEFAULT_FILE = path.join(DATA_DIR, 'client-settings.json');
 
 export type ClientSettings = PersistedClientSettings;
-type ResolvedClientSettings = ClientSettings & { showRatingMetadata: boolean };
+type ResolvedClientSettings = ClientSettings & {
+  showRatingMetadata: boolean;
+  visualizerRenderScale: VisualizerRenderScale | null;
+};
 
 export class ClientSettingsStore {
   private settings: Map<string, ResolvedClientSettings> = new Map();
@@ -29,6 +32,8 @@ export class ClientSettingsStore {
         this.settings = new Map(
           Object.entries(parsed).map(([deviceId, settings]) => [deviceId, {
             ...settings,
+            scene: isVisualizerScene(settings.scene) ? settings.scene : undefined,
+            visualizerRenderScale: isVisualizerRenderScale(settings.visualizerRenderScale) ? settings.visualizerRenderScale : null,
             fontScaleOverride: settings.fontScaleOverride ?? null,
             artworkScaleOverride: settings.artworkScaleOverride ?? null,
             enabledLayouts: settings.enabledLayouts ?? null,
@@ -59,7 +64,11 @@ export class ClientSettingsStore {
   }
 
   set(deviceId: string, settings: ClientSettings): void {
-    this.settings.set(deviceId, { ...settings, showRatingMetadata: settings.showRatingMetadata ?? true });
+    this.settings.set(deviceId, {
+      ...settings,
+      visualizerRenderScale: settings.visualizerRenderScale ?? null,
+      showRatingMetadata: settings.showRatingMetadata ?? true,
+    });
     this.save();
   }
 

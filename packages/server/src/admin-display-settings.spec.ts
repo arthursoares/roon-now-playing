@@ -108,6 +108,43 @@ describe('admin display settings route', () => {
     expect(pushSettingsToClient).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { scene: 'halo' },
+    { visualizerRenderScale: 0.5 },
+    { visualizerRenderScale: 0.75 },
+    { visualizerRenderScale: 1 },
+    { visualizerRenderScale: null },
+  ])('accepts a visualizer setting on its own: %j', async (setting) => {
+    const pushSettingsToClient = vi.fn().mockReturnValue(true);
+    const baseUrl = await start(vi.fn(), pushSettingsToClient);
+    const response = await fetch(`${baseUrl}/clients/client-1/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(setting),
+    });
+
+    expect(response.status).toBe(200);
+    expect(pushSettingsToClient).toHaveBeenCalledWith('client-1', expect.objectContaining(setting));
+  });
+
+  it.each([
+    { scene: 'unknown' },
+    { scene: null },
+    { visualizerRenderScale: '0.5' },
+    { visualizerRenderScale: 0.8 },
+  ])('rejects invalid visualizer settings: %j', async (setting) => {
+    const pushSettingsToClient = vi.fn();
+    const baseUrl = await start(vi.fn(), pushSettingsToClient);
+    const response = await fetch(`${baseUrl}/clients/client-1/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(setting),
+    });
+
+    expect(response.status).toBe(400);
+    expect(pushSettingsToClient).not.toHaveBeenCalled();
+  });
+
   async function start(
     broadcastDisplaySettings: ReturnType<typeof vi.fn>,
     pushSettingsToClient: ReturnType<typeof vi.fn> = vi.fn(),

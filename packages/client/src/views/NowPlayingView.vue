@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue';
-import { DEFAULT_CYCLE_LAYOUTS, type Zone, type LayoutType, type FontType, type BackgroundType } from '@roon-screen-cover/shared';
+import {
+  DEFAULT_CYCLE_LAYOUTS, isVisualizerScene, isVisualizerRenderScale,
+  type Zone, type LayoutType, type ServerRemoteSettingsMessage,
+} from '@roon-screen-cover/shared';
 import QRCode from 'qrcode';
 import { useWebSocket } from '../composables/useWebSocket';
 import { PLAYBACK_CONTEXT } from '../composables/playbackContext';
@@ -19,11 +22,14 @@ const {
   font,
   background,
   scene,
+  visualizerRenderScale,
   enabledLayouts,
   saveZonePreference,
   saveLayoutPreference,
   saveFontPreference,
   saveBackgroundPreference,
+  saveScenePreference,
+  saveVisualizerRenderScalePreference,
   saveEnabledLayoutsPreference,
   lockInteractions,
   saveLockInteractionsPreference,
@@ -48,18 +54,7 @@ const requestAudioSignal = computed(() =>
 );
 
 // Handle remote settings from admin
-function handleRemoteSettings(settings: {
-  layout?: LayoutType;
-  font?: FontType;
-  background?: BackgroundType;
-  fontScaleOverride?: number | null;
-  artworkScaleOverride?: number | null;
-  enabledLayouts?: LayoutType[] | null;
-  lockInteractions?: boolean;
-  showRatingMetadata?: boolean;
-  zoneId?: string;
-  zoneName?: string;
-}) {
+function handleRemoteSettings(settings: Omit<ServerRemoteSettingsMessage, 'type'>) {
   if (settings.layout) {
     saveLayoutPreference(settings.layout);
   }
@@ -68,6 +63,12 @@ function handleRemoteSettings(settings: {
   }
   if (settings.background) {
     saveBackgroundPreference(settings.background);
+  }
+  if (isVisualizerScene(settings.scene)) {
+    saveScenePreference(settings.scene);
+  }
+  if (settings.visualizerRenderScale === null || isVisualizerRenderScale(settings.visualizerRenderScale)) {
+    saveVisualizerRenderScalePreference(settings.visualizerRenderScale);
   }
   if (settings.fontScaleOverride !== undefined) {
     currentFontScaleOverride.value = settings.fontScaleOverride;
@@ -107,6 +108,8 @@ const { state: wsState, audioSignal, upNext, subscribeToZone, updateMetadata } =
   layout,
   font,
   background,
+  scene,
+  visualizerRenderScale,
   zoneId: selectedZoneId,
   zoneName: selectedZoneName,
   audioSignal: requestAudioSignal,
@@ -274,8 +277,8 @@ watch(
   { immediate: true }
 );
 
-// Watch for layout/font/background changes to update metadata
-watch([layout, font, background], () => {
+// Report display preference changes to the server
+watch([layout, font, background, scene, visualizerRenderScale], () => {
   updateMetadata();
 });
 
@@ -354,6 +357,7 @@ onUnmounted(() => {
       :layout="activeLayout"
       :background="background"
       :scene="scene"
+      :render-scale="visualizerRenderScale"
       :lock-interactions="lockInteractions"
       @change-zone="changeZone"
       @cycle-layout="cycleLayout"

@@ -77,5 +77,23 @@ for (const url of ['/admin', '/admin/screen/kiosk-screen']) {
       { background: 'black' },
     ]);
     await expect(page.getByText('Basic supports only solid colors for older browsers.')).toBeVisible();
+
+    if (admin) {
+      const scene = page.getByRole('combobox', { name: 'Scene', exact: true });
+      const quality = page.getByRole('combobox', { name: 'Render quality', exact: true });
+      await expect(scene).toHaveCount(0);
+      await expect(quality).toHaveCount(0);
+      await selectLayout('visualizer', 'Visualizer');
+      await expect(scene).toHaveValue('echo-bloom');
+      await expect(quality).toHaveValue('');
+      await scene.selectOption({ label: 'Analog VU' });
+      await expect(scene).toHaveValue('analog-vu');
+      await quality.selectOption({ label: 'Balanced' });
+      await expect.poll(() => pushes.slice(-3)).toEqual([
+        { layout: 'visualizer' },
+        { scene: 'analog-vu' },
+        { visualizerRenderScale: 0.75 },
+      ]);
+    }
   });
 }

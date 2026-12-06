@@ -60,7 +60,11 @@ describe('createTerrainEngine', () => {
       getProgramParameter: vi.fn(() => true),
     });
 
-    const engine = createTerrainEngine(canvasWith(gl), options());
+    const canvas = canvasWith(gl);
+    const engine = createTerrainEngine(canvas, options());
+    expect([canvas.width, canvas.height]).toEqual([400, 300]);
+    engine.resize(1000, 800);
+    expect([canvas.width, canvas.height]).toEqual([500, 400]);
     expect(loseContext).not.toHaveBeenCalled();
     engine.dispose();
     engine.dispose();
