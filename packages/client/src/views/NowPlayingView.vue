@@ -18,6 +18,7 @@ const {
   layout,
   font,
   background,
+  scene,
   enabledLayouts,
   saveZonePreference,
   saveLayoutPreference,
@@ -43,7 +44,7 @@ const signalMode = ref<AudioSignalMode | null>(
     : null
 );
 const requestAudioSignal = computed(() =>
-  signalMode.value !== null || layout.value === 'vu' || layout.value === 'spectrum'
+  signalMode.value !== null || layout.value === 'vu' || layout.value === 'spectrum' || layout.value === 'visualizer'
 );
 
 // Handle remote settings from admin
@@ -352,6 +353,7 @@ onUnmounted(() => {
       :zone="selectedZone"
       :layout="activeLayout"
       :background="background"
+      :scene="scene"
       :lock-interactions="lockInteractions"
       @change-zone="changeZone"
       @cycle-layout="cycleLayout"

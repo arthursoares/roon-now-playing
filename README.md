@@ -92,6 +92,7 @@ pnpm dev
 |-----------|--------|-------------|
 | `zone` | Zone name or ID | Auto-select zone (e.g., `?zone=Living%20Room`) |
 | `layout` | See [Layouts](#layouts) for available values | Display layout |
+| `scene` | `echo-bloom` (default), `kaleidoscope`, `liquid`, `horizon`, `analog-vu`, `halo`, `led-ladder`, `aurora`, `vfd`, `vfd-amber`, `terrain`, `milkdrop` | Scene for `layout=visualizer` only |
 | `signal` | `stereo`, `spectrum` | Add compact meters to Detailed or Ambient with the [experimental helper](docs/audio-signal-pilot.md) |
 | `background` | See [Backgrounds](#backgrounds) section | Background style |
 | `font` | See [Fonts](#fonts) section | Font family |
@@ -120,6 +121,7 @@ Example: `http://localhost:3000/?zone=Office&layout=detailed&background=gradient
 | `album-gallery` | Covers-only mosaic using up to 12 recent albums. Square artwork repeats to fill a dense screen-wide grid; the viewport clips the outer tiles. |
 | `vu` | Dedicated stereo needle meters with a compact artwork, track, progress, and DAC strip. |
 | `spectrum` | Dedicated 24-band spectrum analyzer with the same now-playing strip. |
+| `visualizer` | Audio-reactive scenes built around the album cover. |
 
 **Note:** Facts layouts require an LLM provider configured in the Admin panel. Supported providers: Anthropic, OpenAI (API key or ChatGPT subscription), OpenRouter, Local LLM (Ollama/LM Studio), and ChatGPT (Codex) when the [optional runtime](docs/codex-device-login.md) is enabled.
 
@@ -129,7 +131,7 @@ For the behavior audit of all registered layouts—including background, font/ar
 
 ### Experimental audio meters
 
-Choose **VU** or **Spectrum** for a dedicated instrument with a now-playing strip. Use Detailed or Ambient with `?signal=stereo` or `?signal=spectrum` to keep the larger album artwork. These options use a helper running on the Linux device connected to the DAC. The display can run on a separate device. [Pair the helper and choose a display](docs/audio-signal-pilot.md)
+Choose **VU** or **Spectrum** for a dedicated instrument with a now-playing strip, or **Visualizer** for audio-reactive album art. Use Detailed or Ambient with `?signal=stereo` or `?signal=spectrum` to keep the larger album artwork. These options use a helper running on the Linux device connected to the DAC. The display can run on a separate device. [Pair the helper and choose a display](docs/audio-signal-pilot.md)
 
 ### Album Wall and Album Gallery
 

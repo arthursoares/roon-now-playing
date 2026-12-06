@@ -1,10 +1,14 @@
 import { ref, watch, onMounted } from 'vue';
-import { LAYOUTS, FONTS, BACKGROUNDS, type LayoutType, type FontType, type BackgroundType } from '@roon-screen-cover/shared';
+import {
+  LAYOUTS, FONTS, BACKGROUNDS, DEFAULT_VISUALIZER_SCENE, isVisualizerScene,
+  type LayoutType, type FontType, type BackgroundType, type VisualizerScene,
+} from '@roon-screen-cover/shared';
 
 const STORAGE_KEY_ZONE = 'roon-screen-cover:zone';
 const STORAGE_KEY_LAYOUT = 'roon-screen-cover:layout';
 const STORAGE_KEY_FONT = 'roon-screen-cover:font';
 const STORAGE_KEY_BACKGROUND = 'roon-screen-cover:background';
+const STORAGE_KEY_SCENE = 'roon-screen-cover:scene';
 const STORAGE_KEY_ENABLED_LAYOUTS = 'roon-screen-cover:enabled-layouts';
 const STORAGE_KEY_LOCK_INTERACTIONS = 'roon-screen-cover:lock-interactions';
 
@@ -37,21 +41,24 @@ export function usePreferences() {
   const layout = ref<LayoutType>('detailed');
   const font = ref<FontType>('system');
   const background = ref<BackgroundType>('black');
+  const scene = ref<VisualizerScene>(DEFAULT_VISUALIZER_SCENE);
   const enabledLayouts = ref<LayoutType[] | null>(null);
   const lockInteractions = ref<boolean>(false);
 
-  function getUrlParams(): { zone: string | null; layout: LayoutType | null; font: FontType | null; background: BackgroundType | null } {
+  function getUrlParams() {
     const params = new URLSearchParams(window.location.search);
     const zoneParam = params.get('zone');
     const layoutParam = params.get('layout') as LayoutType | null;
     const fontParam = params.get('font') as FontType | null;
     const backgroundParam = params.get('background') as BackgroundType | null;
+    const sceneParam = params.get('scene');
 
     return {
       zone: zoneParam,
       layout: isValidLayout(layoutParam) ? layoutParam : null,
       font: isValidFont(fontParam) ? fontParam : null,
       background: isValidBackground(backgroundParam) ? backgroundParam : null,
+      scene: isVisualizerScene(sceneParam) ? sceneParam : null,
     };
   }
 
@@ -98,6 +105,14 @@ export function usePreferences() {
       }
     }
 
+    // Scene: URL param > localStorage > default
+    if (urlParams.scene) {
+      scene.value = urlParams.scene;
+    } else {
+      const stored = localStorage.getItem(STORAGE_KEY_SCENE);
+      scene.value = isVisualizerScene(stored) ? stored : DEFAULT_VISUALIZER_SCENE;
+    }
+
     // Enabled layouts: localStorage only (no URL param)
     const storedLayouts = localStorage.getItem(STORAGE_KEY_ENABLED_LAYOUTS);
     enabledLayouts.value = isValidEnabledLayouts(storedLayouts);
@@ -126,11 +141,18 @@ export function usePreferences() {
     localStorage.setItem(STORAGE_KEY_BACKGROUND, newBackground);
   }
 
+  function saveScenePreference(newScene: VisualizerScene): void {
+    if (!isVisualizerScene(newScene)) return;
+    scene.value = newScene;
+    localStorage.setItem(STORAGE_KEY_SCENE, newScene);
+  }
+
   function reapplyUrlParams(): void {
     const urlParams = getUrlParams();
     if (urlParams.layout) layout.value = urlParams.layout;
     if (urlParams.font) font.value = urlParams.font;
     if (urlParams.background) background.value = urlParams.background;
+    if (urlParams.scene) scene.value = urlParams.scene;
   }
 
   function clearZonePreference(): void {
@@ -176,15 +198,21 @@ export function usePreferences() {
     localStorage.setItem(STORAGE_KEY_BACKGROUND, newBackground);
   });
 
+  watch(scene, (newScene) => {
+    if (isVisualizerScene(newScene)) localStorage.setItem(STORAGE_KEY_SCENE, newScene);
+  });
+
   return {
     preferredZone,
     layout,
     font,
     background,
+    scene,
     saveZonePreference,
     saveLayoutPreference,
     saveFontPreference,
     saveBackgroundPreference,
+    saveScenePreference,
     clearZonePreference,
     enabledLayouts,
     saveEnabledLayoutsPreference,

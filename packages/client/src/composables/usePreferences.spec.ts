@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { createApp } from 'vue';
 import { usePreferences } from './usePreferences';
 
 describe('usePreferences', () => {
@@ -156,6 +157,55 @@ describe('usePreferences', () => {
 
     expect(background.value).toBe('gradient-noise');
     expect(localStorage.getItem('roon-screen-cover:background')).toBe('gradient-noise');
+  });
+
+  describe('visualizer scene', () => {
+    const storageKey = 'roon-screen-cover:scene';
+
+    function withPreferences(check: (preferences: ReturnType<typeof usePreferences>) => void): void {
+      let preferences!: ReturnType<typeof usePreferences>;
+      const app = createApp({
+        setup() {
+          preferences = usePreferences();
+          return () => null;
+        },
+      });
+      app.mount(document.createElement('div'));
+      try {
+        check(preferences);
+      } finally {
+        app.unmount();
+      }
+    }
+
+    it.each([
+      ['/?layout=visualizer&scene=halo', 'aurora', 'halo'],
+      ['/?layout=visualizer', 'aurora', 'aurora'],
+      ['/?layout=visualizer&scene=unknown', 'aurora', 'aurora'],
+      ['/?layout=visualizer&scene=unknown', 'invalid', 'echo-bloom'],
+    ])('loads the scene from %s with stored value %s', (url, stored, expected) => {
+      window.history.replaceState({}, '', url);
+      localStorage.setItem(storageKey, stored);
+
+      withPreferences(({ scene }) => expect(scene.value).toBe(expected));
+    });
+
+    it('saves a scene locally and reapplies only valid URL overrides', () => {
+      withPreferences(({ scene, saveScenePreference, reapplyUrlParams }) => {
+        expect(scene.value).toBe('echo-bloom');
+        saveScenePreference('vfd-amber');
+        expect(scene.value).toBe('vfd-amber');
+        expect(localStorage.getItem(storageKey)).toBe('vfd-amber');
+
+        window.history.replaceState({}, '', '/?scene=unknown');
+        reapplyUrlParams();
+        expect(scene.value).toBe('vfd-amber');
+
+        window.history.replaceState({}, '', '/?scene=kaleidoscope');
+        reapplyUrlParams();
+        expect(scene.value).toBe('kaleidoscope');
+      });
+    });
   });
 
   it('should default lockInteractions to false', () => {

@@ -308,6 +308,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
           localStorage.removeItem('roon-screen-cover:layout');
           localStorage.removeItem('roon-screen-cover:font');
           localStorage.removeItem('roon-screen-cover:background');
+          localStorage.removeItem('roon-screen-cover:scene');
           localStorage.removeItem('roon-screen-cover:lock-interactions');
           window.location.reload();
           break;

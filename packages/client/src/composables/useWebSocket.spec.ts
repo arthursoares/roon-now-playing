@@ -220,11 +220,13 @@ describe('useWebSocket', () => {
     expect(socket.onclose).toBeNull();
   });
 
-  it('clears the interaction lock when the server resets the client', () => {
+  it('clears local scene and interaction lock preferences when the server resets the client', () => {
     localStorage.setItem('roon-screen-cover:lock-interactions', 'true');
+    localStorage.setItem('roon-screen-cover:scene', 'halo');
 
     MockWebSocket.instances[0].receive({ type: 'client_reset' });
 
     expect(localStorage.getItem('roon-screen-cover:lock-interactions')).toBeNull();
+    expect(localStorage.getItem('roon-screen-cover:scene')).toBeNull();
   });
 });

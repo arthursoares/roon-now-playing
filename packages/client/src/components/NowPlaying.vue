@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted, watch } from 'vue';
-import type { Zone, NowPlaying as NowPlayingType, LayoutType, BackgroundType, RecentAlbum } from '@roon-screen-cover/shared';
+import { computed, defineAsyncComponent, onUnmounted, watch } from 'vue';
+import type { Zone, NowPlaying as NowPlayingType, LayoutType, BackgroundType, RecentAlbum, VisualizerScene } from '@roon-screen-cover/shared';
 import { useNowPlaying } from '../composables/useNowPlaying';
 import type { PlaybackProgress } from '../utils/progress';
 import MinimalLayout from '../layouts/MinimalLayout.vue';
@@ -15,15 +15,19 @@ import BasicLayout from '../layouts/BasicLayout.vue';
 import AlbumWallLayout from '../layouts/AlbumWallLayout.vue';
 import DedicatedSignalLayout from '../layouts/DedicatedSignalLayout.vue';
 
+const VisualizerLayout = defineAsyncComponent(() => import('../visualizer/VisualizerLayout.vue'));
+
 const props = withDefaults(defineProps<{
   nowPlaying: NowPlayingType | null;
   albumHistory?: RecentAlbum[];
   zone: Zone;
   layout: LayoutType;
   background: BackgroundType;
+  scene?: VisualizerScene | null;
   lockInteractions?: boolean;
 }>(), {
   albumHistory: () => [],
+  scene: null,
   lockInteractions: false,
 });
 
@@ -82,6 +86,8 @@ const layoutComponent = computed(() => {
     case 'vu':
     case 'spectrum':
       return DedicatedSignalLayout;
+    case 'visualizer':
+      return VisualizerLayout;
     default:
       return DetailedLayout;
   }
@@ -127,7 +133,9 @@ onUnmounted(clearPendingClick);
         ? { playback, albumHistory, galleryOnly: layout === 'album-gallery' }
         : layout === 'vu' || layout === 'spectrum'
           ? { playback, kind: layout }
-          : layout === 'cover' || layout === 'fullscreen' ? {} : { playback }"
+          : layout === 'visualizer'
+            ? { playback, scene }
+            : layout === 'cover' || layout === 'fullscreen' ? {} : { playback }"
     />
   </div>
 </template>

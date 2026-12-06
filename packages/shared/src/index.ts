@@ -53,8 +53,20 @@ export const DEFAULT_CYCLE_LAYOUTS = [
   'album-wall',
   'album-gallery',
 ] as const;
-export const LAYOUTS = [...DEFAULT_CYCLE_LAYOUTS, 'vu', 'spectrum'] as const;
+export const LAYOUTS = [...DEFAULT_CYCLE_LAYOUTS, 'vu', 'spectrum', 'visualizer'] as const;
 export type LayoutType = (typeof LAYOUTS)[number];
+
+// Visualizer scenes (sub-options of the `visualizer` layout).
+export const VISUALIZER_SCENES = [
+  'echo-bloom', 'kaleidoscope', 'liquid', 'horizon', 'analog-vu', 'halo',
+  'led-ladder', 'aurora', 'vfd', 'vfd-amber', 'terrain', 'milkdrop',
+] as const;
+export type VisualizerScene = (typeof VISUALIZER_SCENES)[number];
+export const DEFAULT_VISUALIZER_SCENE: VisualizerScene = 'echo-bloom';
+
+export function isVisualizerScene(value: unknown): value is VisualizerScene {
+  return VISUALIZER_SCENES.some((scene) => scene === value);
+}
 
 // Font options
 export const FONTS = [
