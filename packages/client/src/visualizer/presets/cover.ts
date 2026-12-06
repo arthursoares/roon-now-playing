@@ -130,7 +130,8 @@ vec3 ladder(vec2 q, float x, float ch) {
   float pos = (seg + 0.5) / n;
   float lit = step(pos, vuNeedle(ch));
   float pk = step(abs(pos - vuPeak(ch)), 0.5 / n);
-  vec3 col = pos > 0.687 ? vec3(1.0, 0.22, 0.14) : (pos > 0.53 ? vec3(1.0, 0.68, 0.18) : palette(pos / 0.53 * 0.9));
+  // Standard LED meter colours, independent of the cover: green below -3 VU, amber to 0 VU, red above.
+  vec3 col = pos > 0.765 ? vec3(1.0, 0.22, 0.14) : (pos > 0.53 ? vec3(1.0, 0.68, 0.18) : vec3(0.25, 1.0, 0.4));
   return body * (col * (0.1 + 0.9 * max(lit, pk)));
 }
  shader_body {
