@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { createApp } from 'vue';
 import { usePreferences } from './usePreferences';
 
 describe('usePreferences', () => {
@@ -156,6 +157,95 @@ describe('usePreferences', () => {
 
     expect(background.value).toBe('gradient-noise');
     expect(localStorage.getItem('roon-screen-cover:background')).toBe('gradient-noise');
+  });
+
+  describe('visualizer scene', () => {
+    const storageKey = 'roon-screen-cover:scene';
+
+    function withPreferences(check: (preferences: ReturnType<typeof usePreferences>) => void): void {
+      let preferences!: ReturnType<typeof usePreferences>;
+      const app = createApp({
+        setup() {
+          preferences = usePreferences();
+          return () => null;
+        },
+      });
+      app.mount(document.createElement('div'));
+      try {
+        check(preferences);
+      } finally {
+        app.unmount();
+      }
+    }
+
+    it.each([
+      ['/?layout=visualizer&scene=halo', 'aurora', 'halo'],
+      ['/?layout=visualizer', 'aurora', 'aurora'],
+      ['/?layout=visualizer&scene=unknown', 'aurora', 'aurora'],
+      ['/?layout=visualizer&scene=unknown', 'invalid', 'echo-bloom'],
+    ])('loads the scene from %s with stored value %s', (url, stored, expected) => {
+      window.history.replaceState({}, '', url);
+      localStorage.setItem(storageKey, stored);
+
+      withPreferences(({ scene }) => expect(scene.value).toBe(expected));
+    });
+
+    it('saves a scene locally and reapplies only valid URL overrides', () => {
+      withPreferences(({ scene, saveScenePreference, reapplyUrlParams }) => {
+        expect(scene.value).toBe('echo-bloom');
+        saveScenePreference('vfd-amber');
+        expect(scene.value).toBe('vfd-amber');
+        expect(localStorage.getItem(storageKey)).toBe('vfd-amber');
+
+        window.history.replaceState({}, '', '/?scene=unknown');
+        reapplyUrlParams();
+        expect(scene.value).toBe('vfd-amber');
+
+        window.history.replaceState({}, '', '/?scene=kaleidoscope');
+        reapplyUrlParams();
+        expect(scene.value).toBe('kaleidoscope');
+      });
+    });
+
+    it.each([
+      ['/?renderScale=0.5', '0.75', 0.5],
+      ['/?renderScale=1', '0.75', 1],
+      ['/?renderScale=0.8', '0.75', 0.75],
+      ['/?renderScale=0.8', '0.8', null],
+    ])('loads render quality from %s with stored value %s', (url, stored, expected) => {
+      window.history.replaceState({}, '', url);
+      localStorage.setItem('roon-screen-cover:visualizer-render-scale', stored);
+
+      withPreferences(({ visualizerRenderScale }) => expect(visualizerRenderScale.value).toBe(expected));
+    });
+
+    it('applies a URL render scale without storing it', () => {
+      const key = 'roon-screen-cover:visualizer-render-scale';
+      localStorage.setItem(key, '0.75');
+      window.history.replaceState({}, '', '/?renderScale=1');
+      withPreferences(({ visualizerRenderScale, reapplyUrlParams }) => {
+        expect(visualizerRenderScale.value).toBe(1);
+        reapplyUrlParams();
+        expect(visualizerRenderScale.value).toBe(1);
+        expect(localStorage.getItem(key)).toBe('0.75');
+      });
+
+      window.history.replaceState({}, '', '/');
+      withPreferences(({ visualizerRenderScale }) => expect(visualizerRenderScale.value).toBe(0.75));
+    });
+
+    it('saves and clears a custom render scale', () => {
+      const key = 'roon-screen-cover:visualizer-render-scale';
+      withPreferences(({ saveVisualizerRenderScalePreference, visualizerRenderScale }) => {
+        expect(visualizerRenderScale.value).toBeNull();
+        saveVisualizerRenderScalePreference(0.75);
+        expect(visualizerRenderScale.value).toBe(0.75);
+        expect(localStorage.getItem(key)).toBe('0.75');
+        saveVisualizerRenderScalePreference(null);
+        expect(visualizerRenderScale.value).toBeNull();
+        expect(localStorage.getItem(key)).toBeNull();
+      });
+    });
   });
 
   it('should default lockInteractions to false', () => {

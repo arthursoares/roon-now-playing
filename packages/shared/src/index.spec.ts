@@ -6,11 +6,13 @@ import {
   DEFAULT_CYCLE_LAYOUTS,
   DEFAULT_DISPLAY_SETTINGS,
   DEFAULT_FACTS_PROMPT,
+  DEFAULT_VISUALIZER_SCENE,
   FONTS,
   FONT_CONFIG,
   getOpenAIReasoningEffort,
   getOpenAIReasoningEfforts,
   getRecommendedFactsOutputTokens,
+  isVisualizerScene,
   LAYOUTS,
   LLM_MODELS,
   LLM_PROVIDERS,
@@ -18,6 +20,7 @@ import {
   migrateOpenAIFactsModel,
   OPENAI_FACTS_MODELS,
   RECOMMENDED_OPENAI_FACTS_MODEL,
+  VISUALIZER_SCENES,
 } from './index';
 
 describe('shared configuration registries', () => {
@@ -36,12 +39,26 @@ describe('shared configuration registries', () => {
       'album-gallery',
       'vu',
       'spectrum',
+      'visualizer',
     ]);
     expect(new Set(LAYOUTS).size).toBe(LAYOUTS.length);
   });
 
   it('keeps dedicated audio layouts out of the default tap cycle', () => {
-    expect(DEFAULT_CYCLE_LAYOUTS).toEqual(LAYOUTS.filter((layout) => layout !== 'vu' && layout !== 'spectrum'));
+    expect(DEFAULT_CYCLE_LAYOUTS).toEqual(
+      LAYOUTS.filter((layout) => !['vu', 'spectrum', 'visualizer'].includes(layout)),
+    );
+  });
+
+  it('recognizes the supported visualizer scenes and defaults to echo-bloom', () => {
+    expect(VISUALIZER_SCENES).toEqual([
+      'echo-bloom', 'kaleidoscope', 'liquid', 'horizon', 'analog-vu', 'halo',
+      'led-ladder', 'aurora', 'vfd', 'vfd-amber', 'terrain', 'milkdrop',
+    ]);
+    expect(DEFAULT_VISUALIZER_SCENE).toBe('echo-bloom');
+    expect(VISUALIZER_SCENES.every(isVisualizerScene)).toBe(true);
+    expect(isVisualizerScene('unknown')).toBe(false);
+    expect(isVisualizerScene(null)).toBe(false);
   });
 
   it('keeps the font registry and metadata in sync', () => {

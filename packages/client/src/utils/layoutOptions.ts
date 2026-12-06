@@ -15,6 +15,7 @@ export const LAYOUT_DESCRIPTIONS: Record<LayoutType, string> = {
   'album-gallery': 'Fills the screen with a covers-only mosaic of recent albums.',
   vu: 'Stereo needle meters with a compact now-playing strip.',
   spectrum: '24-band spectrum analyzer with a compact now-playing strip.',
+  visualizer: 'Audio-reactive scenes built around the album cover; needs the audio meter helper.',
 };
 
 const BASIC_BACKGROUNDS = ['black', 'white', 'dominant'] as const;

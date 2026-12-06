@@ -47,6 +47,8 @@ describe('WebSocketManager settings replay', () => {
     const admin = await connect(`ws://127.0.0.1:${port}/ws?admin=true`, sockets);
 
     expect(manager.pushSettingsToClient('screen:one', {
+      scene: 'halo',
+      visualizerRenderScale: 0.75,
       artworkScaleOverride: 68,
       enabledLayouts: ['ambient', 'cover'],
       lockInteractions: true,
@@ -56,18 +58,27 @@ describe('WebSocketManager settings replay', () => {
     await vi.waitFor(() => {
       expect(first.messages).toContainEqual(expect.objectContaining({
         type: 'remote_settings',
+        scene: 'halo',
+        visualizerRenderScale: 0.75,
         lockInteractions: true,
         showRatingMetadata: false,
       }));
       expect(sibling.messages).toContainEqual(expect.objectContaining({
         type: 'remote_settings',
+        scene: 'halo',
+        visualizerRenderScale: 0.75,
         lockInteractions: true,
         showRatingMetadata: false,
       }));
       expect(admin.messages).toContainEqual(expect.objectContaining({
         type: 'client_updated',
-        client: expect.objectContaining({ showRatingMetadata: false }),
+        client: expect.objectContaining({ showRatingMetadata: false, scene: 'halo', visualizerRenderScale: 0.75 }),
       }));
+    });
+    // A display may report URL overrides; these must not replace the admin selection on disk.
+    first.socket.send(JSON.stringify({ ...metadata('screen:one'), scene: 'liquid', visualizerRenderScale: 1 }));
+    await vi.waitFor(() => {
+      expect(first.messages.filter((message) => (message as { type: string }).type === 'connection')).toHaveLength(3);
     });
     first.socket.close();
     await new Promise<void>((resolve) => first.socket.once('close', () => resolve()));
@@ -81,6 +92,8 @@ describe('WebSocketManager settings replay', () => {
     await vi.waitFor(() => {
       expect(second.messages).toContainEqual(expect.objectContaining({
         type: 'remote_settings',
+        scene: 'halo',
+        visualizerRenderScale: 0.75,
         artworkScaleOverride: 68,
         enabledLayouts: ['ambient', 'cover'],
         lockInteractions: true,
@@ -126,6 +139,7 @@ describe('WebSocketManager settings replay', () => {
     await vi.waitFor(() => {
       expect(client.messages).toContainEqual(expect.objectContaining({
         type: 'remote_settings',
+        visualizerRenderScale: null,
         fontScaleOverride: null,
         artworkScaleOverride: null,
         enabledLayouts: null,

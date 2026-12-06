@@ -154,6 +154,15 @@ async function expectFixture(page: Page, layout: LayoutType): Promise<void> {
   const layoutRoot = page.locator(`.${layout}-layout`);
   await expect(layoutRoot).toBeVisible({ timeout: 10_000 });
 
+  if (layout === 'visualizer') {
+    // The default scene draws the cover into a canvas instead of an artwork image.
+    await expect(layoutRoot.locator('canvas.visualizer-canvas')).toBeAttached();
+    const title = layoutRoot.locator('.visualizer-under .visualizer-title');
+    await expect(title).toHaveText('15 Step');
+    await expect(title).toBeVisible();
+    return;
+  }
+
   const artwork = layoutRoot.locator('img.artwork, img.bg-artwork, img.artwork-bg').last();
   const gradient = layoutRoot.locator('.gradient-layer');
   if (layout === 'minimal' && await gradient.count()) {
@@ -183,7 +192,8 @@ test.describe('Library rating metadata', () => {
   const requested = (process.env.MATRIX_LAYOUTS || '').split(',').map((layout) => layout.trim()).filter(Boolean);
   const layouts = requested.length ? LAYOUTS.filter((layout) => requested.includes(layout)) : LAYOUTS;
   for (const layout of layouts) {
-    test(`Library rating metadata and Up Next: ${layout}`, async ({ page }, testInfo) => {
+    const subject = layout === 'visualizer' ? 'Visualizer default scene' : 'Library rating metadata and Up Next';
+    test(`${subject}: ${layout}`, async ({ page }, testInfo) => {
       const upcoming = [
         { title: 'Bodysnatchers', artist: 'Radiohead' },
         { title: 'Nude', artist: 'Radiohead' },
@@ -219,14 +229,41 @@ test.describe('Library rating metadata', () => {
       const showsAlbumRating = layout !== 'album-gallery';
       const expectRating = () => showsAlbumRating
         ? expect(rating).toBeVisible() : expect(rating).toHaveCount(0);
-      await expectRating();
       const titleFree = ['cover', 'fullscreen', 'album-gallery'].includes(layout);
-      await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
       const next = root.getByText('Bodysnatchers', { exact: false });
+      if (layout !== 'visualizer') {
+        await expectRating();
+        await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
+        if (!titleFree) await expect(next).toBeVisible();
+      }
+
+      if (process.env.MATRIX_LAYOUTS) {
+        const directory = path.join(SCREENSHOT_DIR, 'library-metadata', 'up-next-implementation', testInfo.project.name);
+        fs.mkdirSync(directory, { recursive: true });
+        if (layout === 'vu' || layout === 'spectrum' || layout === 'visualizer') {
+          await expect.poll(() => queueZone).not.toBeNull();
+          displaySocket!.send(JSON.stringify({
+            type: 'audio_signal',
+            zone_id: queueZone,
+            signal: {
+              sample_rate: 48000, format: 'S32_LE', peak_dbfs: [-3, -5], rms_dbfs: [-14, -17],
+              spectrum_dbfs: [
+                -44, -33, -29, -21, -22, -18, -24, -23, -25, -24, -26, -28,
+                -29, -25, -31, -30, -32, -31, -36, -34, -39, -43, -46, -52,
+              ],
+            },
+          }));
+          if (layout !== 'visualizer') await expect(root.locator('.stage-fallback')).toHaveCount(0);
+        }
+        await page.screenshot({ path: path.join(directory, `${layout}.jpg`), type: 'jpeg', animations: 'disabled' });
+      }
+
+      // The default Visualizer scene shows title, artist, and progress, not ratings or Up Next.
+      if (layout === 'visualizer') return;
+
       if (titleFree) {
         await expect(next).toHaveCount(0);
       } else {
-        await expect(next).toBeVisible();
         await expect(next).toBeInViewport({ ratio: 1 });
       }
       await expect(root.getByText('Nude', { exact: false })).toHaveCount(layout === 'album-wall' ? 1 : 0);
@@ -287,26 +324,6 @@ test.describe('Library rating metadata', () => {
         expect(frame!.y - painted.bottom).toBeGreaterThanOrEqual(0);
         const ratingSize = await rating.evaluate((row) => parseFloat(getComputedStyle(row).fontSize));
         expect(frame!.y - painted.bottom).toBeLessThanOrEqual(Math.max(8, ratingSize * 0.45) + 1);
-      }
-
-      if (process.env.MATRIX_LAYOUTS) {
-        const directory = path.join(SCREENSHOT_DIR, 'library-metadata', 'up-next-implementation', testInfo.project.name);
-        fs.mkdirSync(directory, { recursive: true });
-        if (layout === 'vu' || layout === 'spectrum') {
-          displaySocket!.send(JSON.stringify({
-            type: 'audio_signal',
-            zone_id: queueZone,
-            signal: {
-              sample_rate: 48000, format: 'S32_LE', peak_dbfs: [-3, -5], rms_dbfs: [-14, -17],
-              spectrum_dbfs: [
-                -44, -33, -29, -21, -22, -18, -24, -23, -25, -24, -26, -28,
-                -29, -25, -31, -30, -32, -31, -36, -34, -39, -43, -46, -52,
-              ],
-            },
-          }));
-          await expect(root.locator('.stage-fallback')).toHaveCount(0);
-        }
-        await page.screenshot({ path: path.join(directory, `${layout}.jpg`), type: 'jpeg', animations: 'disabled' });
       }
 
       displaySocket!.send(JSON.stringify({ type: 'remote_settings', showRatingMetadata: false }));

@@ -4,11 +4,14 @@ import type {
   ServerMessage,
   ClientMessage,
   ClientMetadataMessage,
+  ServerRemoteSettingsMessage,
   Zone,
   NowPlaying,
   LayoutType,
   FontType,
   BackgroundType,
+  VisualizerScene,
+  VisualizerRenderScale,
   ClientMetadata,
   DisplaySettings,
   RecentAlbum,
@@ -32,43 +35,22 @@ export interface WebSocketState {
 }
 
 export interface RemoteSettingsHandler {
-  onRemoteSettings?: (settings: {
-    layout?: LayoutType;
-    font?: FontType;
-    background?: BackgroundType;
-    fontScaleOverride?: number | null;
-    artworkScaleOverride?: number | null;
-    enabledLayouts?: LayoutType[] | null;
-    lockInteractions?: boolean;
-    showRatingMetadata?: boolean;
-    zoneId?: string;
-    zoneName?: string;
-  }) => void;
+  onRemoteSettings?: (settings: Omit<ServerRemoteSettingsMessage, 'type'>) => void;
 }
 
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
 
-export interface UseWebSocketOptions {
+export interface UseWebSocketOptions extends RemoteSettingsHandler {
   isAdmin?: boolean;
   layout?: Ref<LayoutType>;
   font?: Ref<FontType>;
   background?: Ref<BackgroundType>;
+  scene?: Ref<VisualizerScene>;
+  visualizerRenderScale?: Ref<VisualizerRenderScale | null>;
   zoneId?: Ref<string | null>;
   zoneName?: Ref<string | null>;
   audioSignal?: boolean | Readonly<Ref<boolean>>;
   includeQueue?: boolean;
-  onRemoteSettings?: (settings: {
-    layout?: LayoutType;
-    font?: FontType;
-    background?: BackgroundType;
-    fontScaleOverride?: number | null;
-    artworkScaleOverride?: number | null;
-    enabledLayouts?: LayoutType[] | null;
-    lockInteractions?: boolean;
-    showRatingMetadata?: boolean;
-    zoneId?: string;
-    zoneName?: string;
-  }) => void;
 }
 
 export function useWebSocket(options: UseWebSocketOptions = {}) {
@@ -128,6 +110,8 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
       layout: options.layout?.value || 'detailed',
       font: options.font?.value || 'system',
       background: options.background?.value || 'black',
+      scene: options.scene?.value,
+      visualizerRenderScale: options.visualizerRenderScale?.value,
       zoneId: subscribedZoneId,
       zoneName: subscribedZoneName,
       userAgent: navigator.userAgent,
@@ -285,6 +269,8 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
               layout: message.layout,
               font: message.font,
               background: message.background,
+              scene: message.scene,
+              visualizerRenderScale: message.visualizerRenderScale,
               fontScaleOverride: message.fontScaleOverride,
               artworkScaleOverride: message.artworkScaleOverride,
               enabledLayouts: message.enabledLayouts,
@@ -308,6 +294,8 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
           localStorage.removeItem('roon-screen-cover:layout');
           localStorage.removeItem('roon-screen-cover:font');
           localStorage.removeItem('roon-screen-cover:background');
+          localStorage.removeItem('roon-screen-cover:scene');
+          localStorage.removeItem('roon-screen-cover:visualizer-render-scale');
           localStorage.removeItem('roon-screen-cover:lock-interactions');
           window.location.reload();
           break;

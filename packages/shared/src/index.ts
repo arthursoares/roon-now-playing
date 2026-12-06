@@ -53,8 +53,27 @@ export const DEFAULT_CYCLE_LAYOUTS = [
   'album-wall',
   'album-gallery',
 ] as const;
-export const LAYOUTS = [...DEFAULT_CYCLE_LAYOUTS, 'vu', 'spectrum'] as const;
+export const LAYOUTS = [...DEFAULT_CYCLE_LAYOUTS, 'vu', 'spectrum', 'visualizer'] as const;
 export type LayoutType = (typeof LAYOUTS)[number];
+
+// Visualizer scenes (sub-options of the `visualizer` layout).
+export const VISUALIZER_SCENES = [
+  'echo-bloom', 'kaleidoscope', 'liquid', 'horizon', 'analog-vu', 'halo',
+  'led-ladder', 'aurora', 'vfd', 'vfd-amber', 'terrain', 'milkdrop',
+] as const;
+export type VisualizerScene = (typeof VISUALIZER_SCENES)[number];
+export const DEFAULT_VISUALIZER_SCENE: VisualizerScene = 'echo-bloom';
+
+export function isVisualizerScene(value: unknown): value is VisualizerScene {
+  return VISUALIZER_SCENES.some((scene) => scene === value);
+}
+
+export const VISUALIZER_RENDER_SCALES = [0.5, 0.75, 1] as const;
+export type VisualizerRenderScale = (typeof VISUALIZER_RENDER_SCALES)[number];
+
+export function isVisualizerRenderScale(value: unknown): value is VisualizerRenderScale {
+  return VISUALIZER_RENDER_SCALES.some((scale) => scale === value);
+}
 
 // Font options
 export const FONTS = [
@@ -406,6 +425,8 @@ export interface ClientMetadata {
   layout: LayoutType;
   font: FontType;
   background: BackgroundType;
+  scene?: VisualizerScene;
+  visualizerRenderScale?: VisualizerRenderScale | null;
   zoneId: string | null;
   zoneName: string | null;
   connectedAt: number;
@@ -422,6 +443,8 @@ export interface PersistedClientSettings {
   layout: LayoutType;
   font: FontType;
   background: BackgroundType;
+  scene?: VisualizerScene;
+  visualizerRenderScale?: VisualizerRenderScale | null;
   zoneId: string | null;
   zoneName: string | null;
   fontScaleOverride: number | null;
@@ -437,6 +460,8 @@ export interface ClientMetadataMessage {
   layout: LayoutType;
   font: FontType;
   background: BackgroundType;
+  scene?: VisualizerScene;
+  visualizerRenderScale?: VisualizerRenderScale | null;
   zoneId: string | null;
   zoneName: string | null;
   userAgent: string | null;
@@ -469,6 +494,8 @@ export interface ServerRemoteSettingsMessage {
   layout?: LayoutType;
   font?: FontType;
   background?: BackgroundType;
+  scene?: VisualizerScene;
+  visualizerRenderScale?: VisualizerRenderScale | null;
   zoneId?: string;
   zoneName?: string;
   fontScaleOverride?: number | null;
