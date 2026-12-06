@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveScene } from '../scenes';
 import { SignalModel } from '../signalModel';
+import { DEFAULT_PRESET_TUNING } from '../tuning';
 import { WaveformSynth } from '../waveform';
+import { echoBloom } from '../presets/cover';
 import { createMilkdropEngine, unwrapPresets } from './milkdrop';
 import { SLOW_PRESETS_KEY } from './presetCycler';
 import type { EngineOptions } from './types';
@@ -34,8 +36,8 @@ function fakeViz(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function options(): EngineOptions {
-  return { signal: new SignalModel(), synth: new WaveformSynth(), renderScale: 0.5, fontFamily: 'Inter', width: 800, height: 600 };
+function options(tuning = DEFAULT_PRESET_TUNING): EngineOptions {
+  return { signal: new SignalModel(), synth: new WaveformSynth(), renderScale: 0.5, tuning, fontFamily: 'Inter', width: 800, height: 600 };
 }
 
 const unwrapMap = { 'preset a': { version: 1 }, 'preset b': { version: 1 } };
@@ -102,6 +104,62 @@ describe('createMilkdropEngine', () => {
     engine.dispose();
     engine.dispose();
     expect(viz.loseGLContext).toHaveBeenCalledTimes(1);
+  });
+
+  describe('tuning', () => {
+    const tuned = { coverSize: 0.55, coverOffset: -0.1, params: { glow: 1.5 } };
+
+    it('builds the first preset from the tuning it was given', async () => {
+      const viz = fakeViz();
+      createVisualizer.mockReturnValue(viz);
+      await createMilkdropEngine(document.createElement('canvas'), resolveScene('echo-bloom'), options(tuned));
+
+      const [preset, blend] = viz.loadPreset.mock.calls[0] as unknown as [{ comp: string }, number];
+      expect(blend).toBe(0);
+      expect(preset.comp).toContain('const float COVER_SIZE = 0.55;');
+      expect(preset.comp).toContain('glow * 1.5');
+    });
+
+    it('swaps a rebuilt preset in on the same context with no blend', async () => {
+      const viz = fakeViz();
+      createVisualizer.mockReturnValue(viz);
+      const engine = await createMilkdropEngine(document.createElement('canvas'), resolveScene('echo-bloom'), options());
+
+      engine.setPreset(echoBloom(tuned));
+      engine.setPreset(echoBloom({ ...tuned, coverSize: 0.6 }));
+
+      expect(createVisualizer).toHaveBeenCalledTimes(1);
+      expect(viz.loseGLContext).not.toHaveBeenCalled();
+      expect(viz.loadPreset).toHaveBeenCalledTimes(3);
+      expect(viz.loadPreset.mock.calls[2]).toEqual([expect.objectContaining({ comp: expect.stringContaining('COVER_SIZE = 0.6;') }), 0]);
+    });
+
+    it('keeps rendering when a swapped preset fails to load, and ignores swaps once disposed', async () => {
+      const viz = fakeViz();
+      createVisualizer.mockReturnValue(viz);
+      const engine = await createMilkdropEngine(document.createElement('canvas'), resolveScene('liquid'), options());
+
+      viz.loadPreset.mockRejectedValueOnce(new Error('compile failed'));
+      engine.setPreset(echoBloom(tuned));
+      await Promise.resolve();
+      engine.render(performance.now(), true);
+      expect(viz.render).toHaveBeenCalledTimes(1);
+
+      engine.dispose();
+      viz.loadPreset.mockClear();
+      engine.setPreset(echoBloom(tuned));
+      expect(viz.loadPreset).not.toHaveBeenCalled();
+    });
+
+    it('leaves the stock pool to its own cycling', async () => {
+      const viz = fakeViz();
+      createVisualizer.mockReturnValue(viz);
+      const engine = await createMilkdropEngine(document.createElement('canvas'), resolveScene('milkdrop'), options());
+      viz.loadPreset.mockClear();
+
+      engine.setPreset(echoBloom(tuned));
+      expect(viz.loadPreset).not.toHaveBeenCalled();
+    });
   });
 
   describe('stock preset pool', () => {
