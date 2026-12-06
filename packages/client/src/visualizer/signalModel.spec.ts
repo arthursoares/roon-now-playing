@@ -40,11 +40,12 @@ describe('vuScale', () => {
     expect(vuScale(40)).toBe(1);
   });
 
-  it('reads 0 VU at -18 dBFS', () => {
-    expect(VU_REFERENCE_DBFS).toBe(-18);
-    expect(vuPosition(-18)).toBeCloseTo(vuScale(0));
-    expect(vuPosition(-18 - 3)).toBeCloseTo(vuScale(-3));
-    expect(vuPosition(-18 - 3)).toBeCloseTo(0.53);
+  it('reads 0 VU at -14 dBFS', () => {
+    expect(VU_REFERENCE_DBFS).toBe(-14);
+    expect(vuPosition(-14)).toBeCloseTo(vuScale(0));
+    expect(vuPosition(-14 - 3)).toBeCloseTo(vuScale(-3));
+    expect(vuPosition(-14 - 3)).toBeCloseTo(0.53);
+    expect(vuPosition(-18)).toBeCloseTo(vuScale(-4));
   });
 });
 
@@ -84,9 +85,9 @@ describe('SignalModel', () => {
     expect(model.peaks[3]).toBeGreaterThanOrEqual(model.levels[3]);
   });
 
-  it('puts the needle at 0 VU for -18 dBFS RMS', () => {
+  it('puts the needle at 0 VU for -14 dBFS RMS', () => {
     const model = new SignalModel();
-    run(model, 0, 2000, frame({ rms_dbfs: [-18, -18] }));
+    run(model, 0, 2000, frame({ rms_dbfs: [-14, -14] }));
     expect(model.needle[0]).toBeCloseTo(vuScale(0), 2);
     expect(model.needle[1]).toBeCloseTo(vuScale(0), 2);
     expect(pixel(model, 24)[0]).toBe(Math.round(model.needle[0] * 255));

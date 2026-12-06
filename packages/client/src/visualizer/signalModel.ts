@@ -2,8 +2,11 @@ import type { AudioSignalFrame } from '@roon-screen-cover/shared';
 
 export const BANDS = 24;
 export const TEXTURE_WIDTH = 32;
-/** dBFS that reads 0 VU. */
-export const VU_REFERENCE_DBFS = -18;
+/**
+ * dBFS that reads 0 VU. The visualizer uses -14 rather than the broadcast -18: modern masters at full
+ * digital volume average around -18 to -14 dBFS RMS and would otherwise sit pinned near +3 VU.
+ */
+export const VU_REFERENCE_DBFS = -14;
 /** Frames older than this are treated as silence: the one freshness rule for the whole visualizer. */
 export const FRAME_TTL_MS = 1000;
 /** Level below which a channel counts as silent. */
