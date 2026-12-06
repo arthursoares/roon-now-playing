@@ -35,6 +35,7 @@ function fakeEngine(): FakeEngine {
     setTrackText: vi.fn(),
     setSampleRate: vi.fn(),
     setFontFamily: vi.fn(),
+    setPreset: vi.fn(),
     dispose: vi.fn(),
   };
 }
