@@ -252,7 +252,9 @@ export class OpenAIOAuthFactsProvider {
       await response.body?.cancel().catch(() => undefined);
       throw new OpenAIOAuthFactsHttpError(response.status);
     }
-    if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
+    // The ChatGPT backend can stream SSE without a Content-Type header.
+    const contentType = response.headers.get('content-type');
+    if (contentType && !contentType.toLowerCase().startsWith('text/event-stream')) {
       await response.body?.cancel().catch(() => undefined);
       throw safeError('returned an invalid content type');
     }
