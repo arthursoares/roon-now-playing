@@ -2,6 +2,7 @@ import { DEFAULT_VISUALIZER_SCENE, isVisualizerScene, type VisualizerScene } fro
 import { aurora, echoBloom, halo, kaleidoscope, ledLadder, liquid } from './presets/cover';
 import { analogVu, horizon, vfd, vfdAmber } from './presets/instruments';
 import type { ButterchurnPreset } from './presets/shared';
+import type { PresetTuning } from './tuning';
 
 /** Canvas-drawn textures a scene samples; the engine draws only what the active scene needs. */
 export type SceneTexture = 'vuface' | 'ladderlabels' | 'vfd';
@@ -19,7 +20,7 @@ export interface SceneDefinition {
    */
   overlay: 'under' | 'strip' | 'none';
   textures?: readonly SceneTexture[];
-  preset?: () => ButterchurnPreset;
+  preset?: (tuning?: PresetTuning) => ButterchurnPreset;
 }
 
 const SCENES: Record<VisualizerScene, SceneDefinition> = {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { BackgroundType, PlaybackState, Track, VisualizerScene, VisualizerRenderScale } from '@roon-screen-cover/shared';
 import NowPlayingStrip from '../components/NowPlayingStrip.vue';
 import ProgressBar from '../components/ProgressBar.vue';
@@ -10,9 +10,13 @@ import { DEFAULT_RENDER_SCALE, TERRAIN_DEFAULT_RENDER_SCALE } from './engines/ty
 import { paletteFromCanvas } from './palette';
 import { resolveScene } from './scenes';
 import { SignalModel } from './signalModel';
+import { defaultTuning, loadTuning, presetTuningFor, saveTuning, type TuningState } from './tuning';
 import { formatSampleRate } from './textures';
 import { WaveformSynth } from './waveform';
 import VisualizerFallback from './VisualizerFallback.vue';
+
+// The tuning panel is only ever fetched when the page URL asks for it.
+const VisualizerTuningPanel = defineAsyncComponent(() => import('./VisualizerTuningPanel.vue'));
 
 const props = defineProps<{
   scene: VisualizerScene | null;
@@ -30,11 +34,25 @@ const props = defineProps<{
 const IDLE_FRAME_MS = 90;
 const COVER_SIZE = 512;
 const FONT_CHECK_MS = 1000;
+/** A slider drag reloads the preset at most this often. */
+const TUNING_DEBOUNCE_MS = 150;
+
+// Tuned values exist only with ?tune=1: a kiosk without it always shows the defaults.
+const tuneMode = new URLSearchParams(window.location.search).get('tune') === '1';
+const tuning = shallowRef<TuningState>(tuneMode ? loadTuning() : defaultTuning());
+/** The tuning the engine and overlay currently show; follows `tuning` after the debounce. */
+const appliedTuning = shallowRef<TuningState>(tuning.value);
 
 const signalContext = inject(AUDIO_SIGNAL_CONTEXT, null);
 const definition = computed(() => resolveScene(props.scene));
 const renderScale = computed(() => props.renderScale ??
   (definition.value.engine === 'terrain' ? TERRAIN_DEFAULT_RENDER_SCALE : DEFAULT_RENDER_SCALE));
+const presetTuning = computed(() => presetTuningFor(appliedTuning.value, definition.value.id));
+// Overlay geometry follows the shader's COVER_SIZE / COVER_OFFSET (see VisualizerLayout styles).
+const coverStyle = computed(() => ({
+  '--visualizer-cover-size': String(appliedTuning.value.coverSize),
+  '--visualizer-cover-offset': String(appliedTuning.value.coverOffset),
+}));
 const activeFrame = computed(() => (props.isPlaying ? signalContext?.signal.value ?? null : null));
 const signalOutput = computed(() => (activeFrame.value ? formatAudioSignalOutput(activeFrame.value) : ''));
 const fallbackStatus = computed(() => {
@@ -165,6 +183,7 @@ async function startEngine(): Promise<void> {
       synth,
       renderScale: renderScale.value,
       fontFamily: fontFamily(),
+      tuning: presetTuning.value,
       width: rect.width || window.innerWidth,
       height: rect.height || window.innerHeight,
     });
@@ -189,6 +208,23 @@ async function restartEngine(): Promise<void> {
   canvasKey.value += 1; // a canvas cannot switch context type, so each engine gets a fresh one
   await nextTick();
   if (!unmounted) void startEngine();
+}
+
+let tuningTimer: ReturnType<typeof setTimeout> | null = null;
+
+function applyTuning(): void {
+  tuningTimer = null;
+  appliedTuning.value = tuning.value;
+  // Same WebGL context, new preset: never an engine restart per slider move.
+  const build = definition.value.preset;
+  if (engine && build) engine.setPreset(build(presetTuning.value));
+}
+
+function onTuningUpdate(next: TuningState): void {
+  tuning.value = next;
+  saveTuning(next);
+  if (tuningTimer) clearTimeout(tuningTimer);
+  tuningTimer = setTimeout(applyTuning, TUNING_DEBOUNCE_MS);
 }
 
 function resize(): void {
@@ -237,6 +273,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unmounted = true;
   coverToken += 1;
+  if (tuningTimer) clearTimeout(tuningTimer);
   stopEngine();
   document.removeEventListener('visibilitychange', onVisibility);
   document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
@@ -252,6 +289,7 @@ onBeforeUnmount(() => {
     class="visualizer-layout"
     :class="`visualizer-layout--${definition.overlay}`"
     :data-scene="definition.id"
+    :style="coverStyle"
   >
     <canvas
       v-if="!failed"
@@ -259,6 +297,14 @@ onBeforeUnmount(() => {
       ref="canvasEl"
       class="visualizer-canvas"
       aria-hidden="true"
+    />
+
+    <VisualizerTuningPanel
+      v-if="tuneMode"
+      :state="tuning"
+      :scene-id="definition.id"
+      :scene-name="definition.name"
+      @update="onTuningUpdate"
     />
 
     <VisualizerFallback
@@ -317,7 +363,10 @@ onBeforeUnmount(() => {
   display: block;
 }
 
-/* Centred below the shared cover: the cover is 70% of the short side with its centre raised by 6%. */
+/*
+ * Centred below the shared cover. The cover is --visualizer-cover-size of the short side (default 0.7) with its
+ * centre raised by --visualizer-cover-offset (default -0.06); both are also the shader's COVER_SIZE / COVER_OFFSET.
+ */
 .visualizer-under {
   --progress-bar-height: 0.45vmin;
   --progress-bar-height: 0.45cqmin;
@@ -325,11 +374,11 @@ onBeforeUnmount(() => {
   --progress-bar-fill: rgba(255, 255, 255, 0.9);
   position: absolute;
   z-index: 1;
-  top: calc(50% + 31.6vmin);
-  top: calc(50cqh + 31.6cqmin);
+  top: calc(50% + (var(--visualizer-cover-offset, -0.06) + var(--visualizer-cover-size, 0.7) / 2 + 0.026) * 100vmin);
+  top: calc(50cqh + (var(--visualizer-cover-offset, -0.06) + var(--visualizer-cover-size, 0.7) / 2 + 0.026) * 100cqmin);
   left: 50%;
-  width: 70vmin;
-  width: 70cqmin;
+  width: calc(var(--visualizer-cover-size, 0.7) * 100vmin);
+  width: calc(var(--visualizer-cover-size, 0.7) * 100cqmin);
   transform: translateX(-50%);
   text-align: center;
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.65);
