@@ -14,7 +14,7 @@ const forum =
 
 const layouts = [
   'detailed', 'minimal', 'fullscreen', 'ambient', 'cover',
-  'facts-columns', 'facts-overlay', 'facts-carousel', 'basic', 'album-wall', 'album-gallery',
+  'facts-columns', 'facts-overlay', 'facts-carousel', 'basic', 'album-wall', 'album-gallery', 'vu', 'spectrum', 'visualizer',
 ];
 const backgrounds = [
   'black', 'white', 'dominant', 'gradient-radial', 'gradient-linear',
@@ -23,7 +23,7 @@ const backgrounds = [
 ];
 
 const features = [
-  { t: '11 display layouts', d: 'Show the current album, recent listening history, an edge-to-edge cover gallery, or AI facts — choose a layout from the display or admin panel.', i: 'layout' },
+  { t: '14 display layouts', d: 'Show the current album, recent listening history, an edge-to-edge cover gallery, AI facts, or audio-reactive visuals — choose a layout from the display or admin panel.', i: 'layout' },
   { t: '14 dynamic backgrounds', d: 'Colors and gradients extracted live from the album artwork — radial, linear, mesh, duotone, blurred, posterized and more.', i: 'palette' },
   { t: 'AI facts with sources', d: 'Research the playing album through an optional ChatGPT connection, or generate facts with Anthropic, OpenAI, OpenRouter, or a local model. Reuse cached facts across displays.', i: 'spark' },
   { t: 'Multi-zone, multi-client', d: 'Run as many displays as you like, each on its own Roon zone, all updating in real time over WebSockets.', i: 'grid' },
@@ -44,7 +44,7 @@ const useCases = [
 
 const providers = [
   { t: 'Anthropic', d: 'Claude Haiku 4.5 (default), Sonnet 4.6, Opus 4.8.' },
-  { t: 'OpenAI', d: 'Luna is the app default, with Terra, Sol, GPT-5.5, Astra, and custom model IDs available.' },
+  { t: 'OpenAI', d: 'Use an API key or sign in with a ChatGPT subscription. Luna is the app default, with Terra, Sol, GPT-5.5, Astra, and custom model IDs available.' },
   { t: 'ChatGPT (Codex)', d: 'Optional account connection for web research with source links and reusable album facts. Requires the optional server runtime.' },
   { t: 'OpenRouter', d: 'One API key, 200+ models — pick by cost or capability.' },
   { t: 'Local (Ollama / LM Studio)', d: 'Run a model on your own hardware — no cloud, no API keys, no cost.' },
@@ -68,7 +68,7 @@ const icon: Record<string, string> = {
     <div class="aura"></div>
     <div class="container hero__inner">
       <div class="hero__copy">
-        <p class="eyebrow">Self-hosted · Open source · v1.11.0</p>
+        <p class="eyebrow">Self-hosted · Open source · v1.12.0</p>
         <h1 class="hero__title">
           Your music, <span class="grad-text">beautifully</span> on screen.
         </h1>
@@ -87,7 +87,7 @@ const icon: Record<string, string> = {
           </a>
         </div>
         <div class="hero__stats token-list" aria-hidden="true">
-          <span class="chip">11 layouts</span>
+          <span class="chip">14 layouts</span>
           <span class="chip">14 backgrounds</span>
           <span class="chip">17 fonts</span>
           <span class="chip">AI facts</span>
@@ -129,7 +129,7 @@ const icon: Record<string, string> = {
     <div class="container">
       <div class="section-head">
         <p class="eyebrow">Looks</p>
-        <h2>Eleven layouts, fourteen backgrounds, your choice</h2>
+        <h2>Fourteen layouts, fourteen backgrounds, your choice</h2>
         <p>Choose a layout and a background derived from the album art, or fill the screen with covers in Album Gallery. Change the look from the display or remotely from the admin panel.</p>
       </div>
 

@@ -46,7 +46,7 @@ docker compose up -d
 The [container registry](https://github.com/arthursoares/roon-now-playing/pkgs/container/roon-now-playing) publishes the server image for Linux AMD64 and ARM64.
 
 - `ghcr.io/arthursoares/roon-now-playing:main` tracks successful builds of the default branch. The workflow also updates `latest` from successful default-branch and versioned builds.
-- A Git tag such as `v1.11.0` publishes versioned image tags such as `:1.11.0`. Pin an image digest for an exact registry build.
+- A Git tag such as `v1.12.0` publishes versioned image tags such as `:1.12.0`. Pin an image digest for an exact registry build.
 - The [Docker workflow](.github/workflows/docker-publish.yml) publishes `:pr-<number>` previews for `feat/` pull requests targeting `main`.
 
 The playback-device helper is a separate ARM64 archive from the [Quality workflow](https://github.com/arthursoares/roon-now-playing/actions/workflows/quality.yml). Use the artifact from the same commit as the server image. [Audio meter setup](docs/audio-signal-pilot.md#enable-the-receiver)
@@ -666,7 +666,7 @@ Pre-built images are available from GitHub Container Registry:
 docker pull ghcr.io/arthursoares/roon-now-playing:latest
 
 # Specific version
-docker pull ghcr.io/arthursoares/roon-now-playing:1.11.0
+docker pull ghcr.io/arthursoares/roon-now-playing:1.12.0
 ```
 
 Supported platforms:
