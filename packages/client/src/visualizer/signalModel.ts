@@ -57,6 +57,8 @@ export class SignalModel {
   private readonly holdUntil = new Float64Array(BANDS);
   private readonly needleHoldUntil = [0, 0];
   private readonly clipUntil = [0, 0];
+  private paletteCount = 0;
+  private customPalette = false;
   private ref = -30;
   private lastStep: number | null = null;
   private frame: AudioSignalFrame | null = null;
@@ -76,8 +78,20 @@ export class SignalModel {
     this.playback = sample;
   }
 
+  /** Increments whenever the palette is set, so consumers can re-read it only when it changed. */
+  get paletteRevision(): number {
+    return this.paletteCount;
+  }
+
+  /** True once a cover palette was set; false for the neutral grey ramp. */
+  get hasPalette(): boolean {
+    return this.customPalette;
+  }
+
   /** One colour per band (row 1). An empty list resets to a neutral grey ramp. */
   setPalette(colours: readonly Rgb[]): void {
+    this.paletteCount += 1;
+    this.customPalette = colours.length > 0;
     for (let band = 0; band < BANDS; band += 1) {
       const colour = colours[band] ?? ([0.6, 0.6, 0.6] as const);
       this.setPixel(band, 1, colour[0], colour[1], colour[2]);

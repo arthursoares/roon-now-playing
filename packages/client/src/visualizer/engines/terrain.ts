@@ -1,13 +1,39 @@
 // Native WebGL2 wireframe terrain. Spectrum history (24 bands × 128 rows at 30 Hz) ripples outward from a central
 // peak: distance from the centre = age, direction = band (bass toward the camera, mirrored left/right).
-import { BANDS } from '../signalModel';
+import { BANDS, type SignalModel } from '../signalModel';
 import { renderSize, type EngineOptions, type VisualizerEngine } from './types';
 
 const ROWS = 128;
 const GRID_X = 110;
 const GRID_Z = 84;
 const PUSH_INTERVAL_MS = 1000 / 30;
-const COLOURS = { low: [0.42, 0.26, 1.0], high: [0.35, 0.95, 1.0] };
+const RAMP_STOPS = 6;
+const NEON = { low: [0.42, 0.26, 1.0], high: [0.35, 0.95, 1.0] };
+/** Palette bands sampled for the height ramp, flat sea first (warm) to peaks last (cool). */
+const RAMP_BANDS = [0, 4, 9, 14, 19, 23];
+/** Brightest channel of every ramp colour is lifted to at least this, so the flat grid reads on dark covers. */
+const MIN_RAMP_BRIGHTNESS = 0.7;
+
+/** The fixed neon ramp (violet → cyan), used without artwork. Flat RGB triples, one per stop. */
+export const NEON_RAMP: readonly number[] = Array.from({ length: RAMP_STOPS }, (_, stop) => {
+  const t = stop / (RAMP_STOPS - 1);
+  return NEON.low.map((low, channel) => low + (NEON.high[channel] - low) * t);
+}).flat();
+
+/**
+ * Height colours from the cover palette: several evenly spread stops (so multi-colour covers show their range),
+ * vivid-normalised like the other scenes and never dimmer than MIN_RAMP_BRIGHTNESS. Neon without a cover palette.
+ */
+export function terrainRamp(signal: SignalModel): number[] {
+  if (!signal.hasPalette) return [...NEON_RAMP];
+  return RAMP_BANDS.flatMap((band) => {
+    const colour = signal.paletteColour(band);
+    const brightest = Math.max(colour[0], colour[1], colour[2]);
+    if (brightest < 0.02) return [MIN_RAMP_BRIGHTNESS, MIN_RAMP_BRIGHTNESS, MIN_RAMP_BRIGHTNESS];
+    const lift = brightest < MIN_RAMP_BRIGHTNESS ? MIN_RAMP_BRIGHTNESS / brightest : 1;
+    return colour.map((value) => Math.min(1, value * lift));
+  });
+}
 
 const vertexSource = `#version 300 es
 precision highp float;
@@ -42,11 +68,13 @@ const fragmentSource = `#version 300 es
 precision highp float;
 in float vH;
 in float vFog;
-uniform vec3 uLow;
-uniform vec3 uHigh;
+uniform vec3 uRamp[${RAMP_STOPS}];
 out vec4 color;
 void main() {
-  vec3 c = mix(uLow, uHigh, clamp(vH * 1.8, 0.0, 1.0));
+  // Height picks a colour along the ramp: flat sea at the first stop, the highest peaks at the last.
+  float t = clamp(vH * 1.8, 0.0, 1.0) * float(${RAMP_STOPS - 1});
+  int stop = int(min(floor(t), float(${RAMP_STOPS - 2})));
+  vec3 c = mix(uRamp[stop], uRamp[stop + 1], t - float(stop));
   color = vec4(c * (1.0 - vFog * 0.8) * 0.85, 1.0);
 }`;
 
@@ -139,11 +167,14 @@ function buildTerrain(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, opt
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
 
   const uniforms: Record<string, WebGLUniformLocation | null> = {};
-  for (const name of ['uHist', 'uHead', 'uLevel', 'uMVP', 'uLow', 'uHigh']) uniforms[name] = gl.getUniformLocation(program, name);
+  for (const name of ['uHist', 'uHead', 'uLevel', 'uMVP', 'uRamp']) uniforms[name] = gl.getUniformLocation(program, name);
   let head = 0;
   let lastPush = -Infinity;
   const row = new Uint8Array(BANDS);
   let disposed = false;
+  // Re-read the palette only when the signal model says it changed (new track), never by recreating the engine.
+  let paletteRevision = -1;
+  let ramp: number[] = [...NEON_RAMP];
   [canvas.width, canvas.height] = renderSize(options.width, options.height, renderScale);
 
   return {
@@ -175,8 +206,11 @@ function buildTerrain(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, opt
       gl.uniform1i(uniforms.uHist, 0);
       gl.uniform1f(uniforms.uHead, head);
       gl.uniform1f(uniforms.uLevel, signal.level);
-      gl.uniform3fv(uniforms.uLow, COLOURS.low);
-      gl.uniform3fv(uniforms.uHigh, COLOURS.high);
+      if (signal.paletteRevision !== paletteRevision) {
+        paletteRevision = signal.paletteRevision;
+        ramp = terrainRamp(signal);
+      }
+      gl.uniform3fv(uniforms.uRamp, ramp);
       gl.drawElements(gl.LINES, indices.length, gl.UNSIGNED_INT, 0);
     },
     resize(width, height) {
@@ -186,6 +220,7 @@ function buildTerrain(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, opt
     setTrackText() {},
     setSampleRate() {},
     setFontFamily() {},
+    setPreset() {},
     dispose() {
       if (disposed) return;
       disposed = true;

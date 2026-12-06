@@ -138,7 +138,7 @@ async function startEngine(
       loadStock(cycler.skip(performance.now()), 0);
     });
   } else {
-    await viz.loadPreset(scene.preset!(), 0);
+    await viz.loadPreset(scene.preset!(options.tuning), 0);
   }
 
   return {
@@ -159,6 +159,13 @@ async function startEngine(
       canvas.width = w;
       canvas.height = h;
       viz.setRendererSize(w, h);
+    },
+    setPreset(preset) {
+      // The stock pool cycles by itself; only a single scene's preset is swapped in place.
+      if (disposed || cycler) return;
+      viz.loadPreset(preset, 0).catch(() => {
+        // A preset that fails to compile keeps the previous one on screen.
+      });
     },
     setCover(cover) {
       applyImage('cover', cover ?? drawCoverPlaceholder());

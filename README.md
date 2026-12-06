@@ -94,6 +94,7 @@ pnpm dev
 | `layout` | See [Layouts](#layouts) for available values | Display layout |
 | `scene` | `echo-bloom` (default), `kaleidoscope`, `liquid`, `horizon`, `analog-vu`, `halo`, `led-ladder`, `aurora`, `vfd`, `vfd-amber`, `terrain`, `milkdrop` | Scene for `layout=visualizer` only |
 | `renderScale` | `0.5`, `0.75`, `1` | Render quality for `layout=visualizer` only; overrides the display's Admin setting |
+| `tune` | `1` | Shows a tuning panel for the Cover scenes (Echo Bloom, Kaleidoscope, Liquid) and the shared cover size/offset. Press `T` to hide it. Values are kept in this browser and applied only while `tune=1` is in the URL |
 | `signal` | `stereo`, `spectrum` | Add compact meters to Detailed or Ambient with the [experimental helper](docs/audio-signal-pilot.md) |
 | `background` | See [Backgrounds](#backgrounds) section | Background style |
 | `font` | See [Fonts](#fonts) section | Font family |

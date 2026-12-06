@@ -1,4 +1,6 @@
+import type { ButterchurnPreset } from '../presets/shared';
 import type { SignalModel } from '../signalModel';
+import type { PresetTuning } from '../tuning';
 import type { WaveformSynth } from '../waveform';
 
 /** Fraction of the layout's device-pixel size Butterchurn renders at. */
@@ -12,6 +14,8 @@ export interface EngineOptions {
   synth: WaveformSynth;
   renderScale: number;
   fontFamily: string;
+  /** Cover geometry and the active scene's tuned parameters (defaults unless tuning is on). */
+  tuning: PresetTuning;
   /** Initial layout size in CSS pixels. */
   width: number;
   height: number;
@@ -31,6 +35,11 @@ export interface VisualizerEngine {
   setTrackText(text: string): void;
   /** Sample-rate legend shown on the VFD, e.g. "44.1 kHz". */
   setSampleRate(label: string): void;
+  /**
+   * Swaps in a rebuilt preset (blend 0) on the same WebGL context. Used by the tuning panel;
+   * engines without a tunable preset ignore it.
+   */
+  setPreset(preset: ButterchurnPreset): void;
   /** Redraws the label textures in the display font. */
   setFontFamily(family: string): void;
   dispose(): void;
