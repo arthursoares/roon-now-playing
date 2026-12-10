@@ -24,7 +24,7 @@ interface FakeObject {
 interface FakeState {
   graph: ReturnType<typeof makeGraph>;
   profileId: Buffer;
-  instances: Array<{ options: { host: string; serverBrokerId: Buffer }; closeCount: number }>;
+  instances: Array<{ options: { host: string; serverBrokerId: Buffer; settleMs?: number }; closeCount: number }>;
 }
 
 let fixtureDirectory: string;
@@ -113,6 +113,22 @@ describe('readRoonLibraryDetails', () => {
     expect(state.instances[0].options.serverBrokerId.toString('hex'))
       .toBe('67452301ab89efcd0123456789abcdef');
     expect(state.instances[0].closeCount).toBe(1);
+  });
+
+  it('reads as soon as the zone arrives instead of waiting a fixed settle time', async () => {
+    const state = setFakeState([]);
+    const filled = makeGraph(makeObjects());
+    let arrived = false;
+    state.graph = {
+      findByType: (typeName) => (arrived ? filled.findByType(typeName) : []),
+      getObject: (oid) => (arrived ? filled.getObject(oid) : undefined),
+    };
+    setTimeout(() => { arrived = true; }, 60);
+
+    const started = Date.now();
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ albumRating: 4 });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(state.instances[0].options.settleMs).toBe(0);
   });
 
   it('falls back to the album rating only when the profile has no rating', async () => {

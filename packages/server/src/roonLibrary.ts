@@ -3,6 +3,10 @@ import { pathToFileURL } from 'node:url';
 import type { LibraryDetails, Track } from '@roon-screen-cover/shared';
 
 const SESSION_TIMEOUT_MS = 12_000;
+// The Core pushes the graph as the session opens, so wait only until the zone
+// has arrived rather than the SDK's fixed two-second settle time.
+const GRAPH_WAIT_MS = 2_000;
+const GRAPH_POLL_MS = 20;
 const UUID_PATTERN = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 export interface RoonLibraryTarget {
@@ -37,7 +41,7 @@ interface InternalRoonClient {
 }
 
 interface InternalRoonClientConstructor {
-  new(options: { host: string; serverBrokerId: Buffer }): InternalRoonClient;
+  new(options: { host: string; serverBrokerId: Buffer; settleMs?: number }): InternalRoonClient;
 }
 
 interface IntegerRead {
@@ -190,10 +194,7 @@ function normalizedRating(value: number | null | undefined): number | null {
 
 function readDetails(client: InternalRoonClient, target: RoonLibraryTarget): LibraryDetails | null {
   const { graph } = client;
-  const matchingZones = graph.findByType('Zone').filter((zone) => {
-    const id = field(zone, 'ZoneId');
-    return Buffer.isBuffer(id) && id.toString('hex') === target.zoneId;
-  });
+  const matchingZones = graph.findByType('Zone').filter((zone) => zoneId(zone) === target.zoneId);
   if (matchingZones.length !== 1) return null;
 
   const nowPlaying = dereference(graph, field(matchingZones[0], 'NowPlaying'));
@@ -255,6 +256,30 @@ function readDetails(client: InternalRoonClient, target: RoonLibraryTarget): Lib
   return { albumFavorite, albumRating, ratingSource, trackHeart };
 }
 
+function zoneId(zone: RoonObject): string | undefined {
+  const id = field(zone, 'ZoneId');
+  return Buffer.isBuffer(id) ? id.toString('hex') : undefined;
+}
+
+/** True once the target zone's now-playing item can be read, or cannot match at all. */
+function graphHasZone(graph: ObjectGraph, targetZoneId: string): boolean {
+  const zones = graph.findByType('Zone');
+  if (zones.length === 0) return false;
+  const zone = zones.find((candidate) => zoneId(candidate) === targetZoneId);
+  if (!zone) return true;
+  const nowPlaying = field(zone, 'NowPlaying');
+  if (!isReference(nowPlaying)) return true;
+  const item = dereference(graph, nowPlaying);
+  return item !== undefined && collectionItems(graph, field(item, 'Tracks')) !== undefined;
+}
+
+async function waitForZone(graph: ObjectGraph, targetZoneId: string): Promise<void> {
+  const deadline = Date.now() + GRAPH_WAIT_MS;
+  while (!graphHasZone(graph, targetZoneId) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, GRAPH_POLL_MS));
+  }
+}
+
 async function loadClient(sdkPath: string): Promise<InternalRoonClientConstructor | undefined> {
   if (!path.isAbsolute(sdkPath) || !/\.(?:c?js)$/i.test(sdkPath)) return undefined;
   const imported = await import(pathToFileURL(sdkPath).href);
@@ -277,10 +302,11 @@ export async function readRoonLibraryDetails(
     const RoonClient = await loadClient(sdkPath);
     if (!RoonClient) return null;
 
-    client = new RoonClient({ host: target.host, serverBrokerId });
+    client = new RoonClient({ host: target.host, serverBrokerId, settleMs: 0 });
+    const session = client;
     const timedOut = Symbol('timed-out');
     const result = await Promise.race([
-      client.connect().then(() => null),
+      session.connect().then(() => waitForZone(session.graph, target.zoneId)).then(() => null),
       new Promise<typeof timedOut>((resolve) => {
         timeout = setTimeout(() => {
           try { client?.close(); } catch { /* fail closed */ }
