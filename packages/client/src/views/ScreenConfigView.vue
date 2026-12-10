@@ -333,6 +333,7 @@ watch(error, (val) => {
 
         <section class="config-section">
           <label class="config-label">Ratings and favorites</label>
+          <p class="config-hint">Album ratings and favorite hearts. Box Set doesn't show them.</p>
           <div class="override-toggle">
             <label class="checkbox-label">
               <input

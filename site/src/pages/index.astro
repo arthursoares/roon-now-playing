@@ -14,7 +14,7 @@ const forum =
 
 const layouts = [
   'detailed', 'minimal', 'fullscreen', 'ambient', 'cover',
-  'facts-columns', 'facts-overlay', 'facts-carousel', 'basic', 'album-wall', 'album-gallery', 'vu', 'spectrum', 'visualizer',
+  'facts-columns', 'facts-overlay', 'facts-carousel', 'basic', 'album-wall', 'album-gallery', 'boxset', 'vu', 'spectrum', 'visualizer',
 ];
 const backgrounds = [
   'black', 'white', 'dominant', 'gradient-radial', 'gradient-linear',
@@ -23,7 +23,7 @@ const backgrounds = [
 ];
 
 const features = [
-  { t: '14 display layouts', d: 'Show the current album, recent listening history, an edge-to-edge cover gallery, AI facts, or audio-reactive visuals — choose a layout from the display or admin panel.', i: 'layout' },
+  { t: '15 display layouts', d: 'Show the current album with its disc, recent listening history, an edge-to-edge cover gallery, AI facts, or audio-reactive visuals — choose a layout from the display or admin panel.', i: 'layout' },
   { t: '14 dynamic backgrounds', d: 'Colors and gradients extracted live from the album artwork — radial, linear, mesh, duotone, blurred, posterized and more.', i: 'palette' },
   { t: 'AI facts with sources', d: 'Research the playing album through an optional ChatGPT connection, or generate facts with Anthropic, OpenAI, OpenRouter, or a local model. Reuse cached facts across displays.', i: 'spark' },
   { t: 'Multi-zone, multi-client', d: 'Run as many displays as you like, each on its own Roon zone, all updating in real time over WebSockets.', i: 'grid' },
@@ -87,7 +87,7 @@ const icon: Record<string, string> = {
           </a>
         </div>
         <div class="hero__stats token-list" aria-hidden="true">
-          <span class="chip">14 layouts</span>
+          <span class="chip">15 layouts</span>
           <span class="chip">14 backgrounds</span>
           <span class="chip">17 fonts</span>
           <span class="chip">AI facts</span>
@@ -129,7 +129,7 @@ const icon: Record<string, string> = {
     <div class="container">
       <div class="section-head">
         <p class="eyebrow">Looks</p>
-        <h2>Fourteen layouts, fourteen backgrounds, your choice</h2>
+        <h2>Fifteen layouts, fourteen backgrounds, your choice</h2>
         <p>Choose a layout and a background derived from the album art, or fill the screen with covers in Album Gallery. Change the look from the display or remotely from the admin panel.</p>
       </div>
 

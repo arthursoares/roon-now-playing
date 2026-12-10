@@ -1267,6 +1267,7 @@ onUnmounted(() => {
                   />
                   Ratings and favorites
                 </label>
+                <span class="label-hint">Box Set doesn't show ratings</span>
               </div>
             </div>
 
