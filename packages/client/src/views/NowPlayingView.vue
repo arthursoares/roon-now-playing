@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue';
 import {
   DEFAULT_CYCLE_LAYOUTS, isVisualizerScene, isVisualizerRenderScale,
-  type Zone, type LayoutType, type ServerRemoteSettingsMessage,
+  type Zone, type LayoutType, type LibraryDetails, type ServerRemoteSettingsMessage,
 } from '@roon-screen-cover/shared';
 import QRCode from 'qrcode';
 import { useWebSocket } from '../composables/useWebSocket';
@@ -117,10 +117,18 @@ const { state: wsState, audioSignal, upNext, subscribeToZone, updateMetadata } =
   onRemoteSettings: handleRemoteSettings,
 });
 provide(AUDIO_SIGNAL_CONTEXT, { mode: signalMode, signal: audioSignal });
-const library = useLibraryContext(
-  () => showRatingMetadata.value && wsState.value.connected && wsState.value.roonConnected &&
+// Box Set also reads the track's format and disc from library details, so it
+// keeps reading them when ratings and favorites are hidden.
+const libraryDetails = useLibraryContext(
+  () => (showRatingMetadata.value || layout.value === 'boxset') && wsState.value.connected &&
+    wsState.value.roonConnected &&
     wsState.value.nowPlaying?.zone_id === selectedZoneId.value ? wsState.value.nowPlaying : null,
 );
+const library = computed<LibraryDetails | null>(() => {
+  const details = libraryDetails.value;
+  if (!details || showRatingMetadata.value) return details;
+  return { ...details, albumFavorite: null, albumRating: null, ratingSource: null, trackHeart: null };
+});
 provide(PLAYBACK_CONTEXT, {
   upNext,
   previous: computed(() => wsState.value.nowPlaying?.previous_track ?? null),
