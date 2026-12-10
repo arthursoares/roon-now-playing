@@ -117,24 +117,6 @@ const { state: wsState, audioSignal, upNext, subscribeToZone, updateMetadata } =
   onRemoteSettings: handleRemoteSettings,
 });
 provide(AUDIO_SIGNAL_CONTEXT, { mode: signalMode, signal: audioSignal });
-// Box Set also reads the track's format and disc from library details, so it
-// keeps reading them when ratings and favorites are hidden.
-const libraryDetails = useLibraryContext(
-  () => (showRatingMetadata.value || layout.value === 'boxset') && wsState.value.connected &&
-    wsState.value.roonConnected &&
-    wsState.value.nowPlaying?.zone_id === selectedZoneId.value ? wsState.value.nowPlaying : null,
-);
-const library = computed<LibraryDetails | null>(() => {
-  const details = libraryDetails.value;
-  if (!details || showRatingMetadata.value) return details;
-  return { ...details, albumFavorite: null, albumRating: null, ratingSource: null, trackHeart: null };
-});
-provide(PLAYBACK_CONTEXT, {
-  upNext,
-  previous: computed(() => wsState.value.nowPlaying?.previous_track ?? null),
-  library,
-});
-
 const { getFontFamily } = useFontLoader(font);
 
 const fontFamily = computed(() => getFontFamily(font.value));
@@ -159,6 +141,26 @@ const activeLayout = computed<LayoutType>(() =>
     ? wsState.value.displaySettings.idleLayout
     : layout.value
 );
+// Box Set also reads the track's format and disc from library details, so it
+// keeps reading them when ratings and favorites are hidden. This checks the layout
+// on screen, which is the idle layout while idle, and must come after activeLayout
+// because useLibraryContext reads the getter immediately.
+const libraryDetails = useLibraryContext(
+  () => (showRatingMetadata.value || activeLayout.value === 'boxset') && wsState.value.connected &&
+    wsState.value.roonConnected &&
+    wsState.value.nowPlaying?.zone_id === selectedZoneId.value ? wsState.value.nowPlaying : null,
+);
+const library = computed<LibraryDetails | null>(() => {
+  const details = libraryDetails.value;
+  if (!details || showRatingMetadata.value) return details;
+  return { ...details, albumFavorite: null, albumRating: null, ratingSource: null, trackHeart: null };
+});
+provide(PLAYBACK_CONTEXT, {
+  upNext,
+  previous: computed(() => wsState.value.nowPlaying?.previous_track ?? null),
+  library,
+});
+
 let suppressWakeGesture = false;
 let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
 const WAKE_GESTURE_FALLBACK_MS = 30_000;

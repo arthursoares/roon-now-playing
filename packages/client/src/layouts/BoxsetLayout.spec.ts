@@ -1,5 +1,5 @@
 import { createApp, h, nextTick, ref, shallowRef, type App } from 'vue';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDetails, Track } from '@roon-screen-cover/shared';
 import BoxsetLayout from './BoxsetLayout.vue';
 import { PLAYBACK_CONTEXT } from '../composables/playbackContext';
@@ -99,6 +99,24 @@ describe('BoxsetLayout', () => {
     await nextTick();
     expect(src('img.artwork')).toBe('/api/artwork/revolver');
     expect(host.querySelector('[data-testid="disc-title"]')).toBeNull();
+  });
+
+  it('lets the carried-over disc go when reads keep failing', async () => {
+    vi.useFakeTimers();
+    try {
+      mount();
+      library.value = null;
+      track.value = { ...BOX_SET, title: 'Think for Yourself' };
+      await nextTick();
+      expect(src('img.artwork')).toBe('/api/artwork/disc1');
+
+      vi.advanceTimersByTime(4_000);
+      await nextTick();
+      expect(src('img.artwork')).toBe('/api/artwork/box');
+      expect(host.querySelector('[data-testid="disc-title"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows nothing extra without library details', () => {

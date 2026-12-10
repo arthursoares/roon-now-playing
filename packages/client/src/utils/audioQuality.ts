@@ -7,10 +7,21 @@ const SOURCE_NAMES: Record<AudioSource, string> = {
   streaming: 'Streaming',
 };
 
-const DSD_BASE_RATE = 44_100;
+// DSD rates are multiples of 64 × 44.1 kHz (DSD64 = 2.8224 MHz) or of 64 × 48 kHz.
+const DSD64_RATE = 2_822_400;
+const DSD64_48K_RATE = 3_072_000;
 
 function isDsd(quality: AudioQuality): boolean {
   return quality.bitDepth === 1 || /^(dsf|dff|dsd)$/i.test(quality.format ?? '');
+}
+
+/** "DSD128", or "DSD64 (48 kHz)" for the 48 kHz family, or the rate in MHz otherwise. */
+function formatDsdRate(sampleRate: number): string {
+  for (const [base, suffix] of [[DSD64_RATE, ''], [DSD64_48K_RATE, ' (48 kHz)']] as const) {
+    const multiple = (sampleRate / base) * 64;
+    if (Number.isInteger(multiple / 64) && multiple >= 64) return `DSD${multiple}${suffix}`;
+  }
+  return `DSD ${(sampleRate / 1_000_000).toFixed(1)} MHz`;
 }
 
 function formatRate(sampleRate: number): string {
@@ -25,7 +36,7 @@ export function formatAudioQuality(quality: AudioQuality | null | undefined): st
   if (quality.source) parts.push(SOURCE_NAMES[quality.source]);
 
   if (isDsd(quality)) {
-    parts.push(quality.sampleRate ? `DSD${Math.round(quality.sampleRate / DSD_BASE_RATE)}` : 'DSD');
+    parts.push(quality.sampleRate ? formatDsdRate(quality.sampleRate) : 'DSD');
   } else {
     const details = [
       quality.format?.toUpperCase(),

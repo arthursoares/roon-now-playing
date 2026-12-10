@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, shallowRef, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, shallowRef, watch } from 'vue';
 import type { BackgroundType, DiscInfo, PlaybackState, Track } from '@roon-screen-cover/shared';
 import ProgressBar from '../components/ProgressBar.vue';
 import type { PlaybackProgress } from '../utils/progress';
@@ -26,15 +26,28 @@ const library = inject(PLAYBACK_CONTEXT, null)?.library;
 const details = computed(() => library?.value ?? null);
 
 // Library details clear while the next track's are read. Within one album, keep
-// the last disc meanwhile so the box set's cover doesn't flash between tracks.
+// the last disc meanwhile so the box set's cover doesn't flash between tracks, but
+// only for as long as a read and its retries take: if reads keep failing, the old
+// disc's cover and title must not stay up while later discs play.
+const DISC_CARRY_MS = 4_000;
 const albumIdentity = computed(() =>
   props.track ? JSON.stringify([props.track.album, props.track.artwork_key ?? null]) : null
 );
 const lastDisc = shallowRef<{ album: string; disc: DiscInfo } | null>(null);
+let carryTimer: ReturnType<typeof setTimeout> | undefined;
+function stopCarry(): void {
+  if (carryTimer !== undefined) clearTimeout(carryTimer);
+  carryTimer = undefined;
+}
 watch([details, albumIdentity], ([current, album]) => {
-  if (!current || !album) return;
+  stopCarry();
+  if (!current || !album) {
+    if (lastDisc.value) carryTimer = setTimeout(() => { lastDisc.value = null; carryTimer = undefined; }, DISC_CARRY_MS);
+    return;
+  }
   lastDisc.value = current.disc ? { album, disc: current.disc } : null;
 }, { immediate: true });
+onBeforeUnmount(stopCarry);
 
 const disc = computed<DiscInfo | null>(() => {
   if (details.value) return details.value.disc ?? null;

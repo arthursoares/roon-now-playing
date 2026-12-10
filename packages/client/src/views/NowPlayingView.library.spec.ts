@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, type App } from 'vue';
 import NowPlayingView from './NowPlayingView.vue';
 
-const { saveLayoutPreference, updateMetadata, subscribeToZone, wsStateHolder, libraryHolder, settingsHolder, layoutHolder } = vi.hoisted(() => ({
+const { saveLayoutPreference, updateMetadata, subscribeToZone, wsStateHolder, libraryHolder, settingsHolder, layoutHolder, idleHolder } = vi.hoisted(() => ({
   saveLayoutPreference: vi.fn(),
   updateMetadata: vi.fn(),
   subscribeToZone: vi.fn(),
@@ -10,6 +10,7 @@ const { saveLayoutPreference, updateMetadata, subscribeToZone, wsStateHolder, li
   libraryHolder: { getNowPlaying: undefined as undefined | (() => unknown), details: undefined as unknown },
   settingsHolder: { onRemoteSettings: undefined as undefined | ((settings: Record<string, unknown>) => void) },
   layoutHolder: { current: undefined as unknown },
+  idleHolder: { current: undefined as unknown },
 }));
 
 vi.mock('../composables/useWebSocket', async () => {
@@ -58,6 +59,14 @@ vi.mock('../composables/usePreferences', async () => {
     loadPreferences: vi.fn(),
     reapplyUrlParams: vi.fn(),
   }) };
+});
+vi.mock('../composables/useSmartIdle', async () => {
+  const { computed, ref } = await import('vue');
+  return { useSmartIdle: () => {
+    const isIdle = ref(false);
+    idleHolder.current = isIdle;
+    return { isIdle, wake: () => false, nightDimmingActive: ref(false), dimOpacity: computed(() => 1) };
+  } };
 });
 vi.mock('../composables/useFontLoader', () => ({
   useFontLoader: () => ({ getFontFamily: () => 'sans-serif' }),
@@ -120,6 +129,19 @@ describe('NowPlayingView library details', () => {
     expect(provided()).toEqual({
       ...DETAILS, albumFavorite: null, albumRating: null, ratingSource: null, trackHeart: null,
     });
+  });
+
+  it('reads them for Box Set as the idle layout when ratings are hidden and another layout is saved', async () => {
+    (layoutHolder.current as { value: string }).value = 'detailed';
+    const ws = wsStateHolder.current as { value: { displaySettings: Record<string, unknown> } };
+    ws.value = { ...ws.value, displaySettings: { ...ws.value.displaySettings, idleLayout: 'boxset' } };
+    settingsHolder.onRemoteSettings!({ showRatingMetadata: false });
+    await nextTick();
+    expect(libraryHolder.getNowPlaying!()).toBeNull();
+
+    (idleHolder.current as { value: boolean }).value = true;
+    await nextTick();
+    expect(libraryHolder.getNowPlaying!()).not.toBeNull();
   });
 
   it('stops reading them for other layouts when ratings and favorites are hidden', async () => {
