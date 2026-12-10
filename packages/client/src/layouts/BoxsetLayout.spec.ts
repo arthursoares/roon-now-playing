@@ -67,6 +67,7 @@ describe('BoxsetLayout', () => {
     expect(text('[data-testid="disc-title"]')).toBe('Disc 1 · New Stereo Mix');
     expect(text('.zone-indicator [data-testid="quality-badge"]')).toBe('Library · FLAC 24-bit / 96 kHz');
     expect(host.querySelector('.album-rating-metadata')).toBeNull();
+    expect(host.querySelector('.track-favorite-icon')).toBeNull();
   });
 
   it('looks like Detailed with the badge for a single-disc album', () => {

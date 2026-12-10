@@ -231,10 +231,11 @@ test.describe('Library rating metadata', () => {
       const expectRating = () => showsAlbumRating
         ? expect(rating).toBeVisible() : expect(rating).toHaveCount(0);
       const titleFree = ['cover', 'fullscreen', 'album-gallery'].includes(layout);
+      const showsHeart = !titleFree && layout !== 'boxset';
       const next = root.getByText('Bodysnatchers', { exact: false });
       if (layout !== 'visualizer') {
         await expectRating();
-        await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
+        await expect(root.locator('.track-favorite-icon')).toHaveCount(showsHeart ? 1 : 0);
         if (!titleFree) await expect(next).toBeVisible();
       }
 
@@ -333,7 +334,7 @@ test.describe('Library rating metadata', () => {
       if (!titleFree) await expect(next).toBeVisible();
       displaySocket!.send(JSON.stringify({ type: 'remote_settings', showRatingMetadata: true }));
       await expectRating();
-      await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
+      await expect(root.locator('.track-favorite-icon')).toHaveCount(showsHeart ? 1 : 0);
 
       const queueRow = root.locator('.up-next');
       if (['basic', 'album-wall', 'vu', 'spectrum'].includes(layout)) {

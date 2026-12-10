@@ -5,7 +5,6 @@ import ProgressBar from '../components/ProgressBar.vue';
 import type { PlaybackProgress } from '../utils/progress';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import SignalPreview from '../components/SignalPreview.vue';
-import TrackFavoriteIcon from '../components/TrackFavoriteIcon.vue';
 import UpNext from '../components/UpNext.vue';
 import { PLAYBACK_CONTEXT } from '../composables/playbackContext';
 import { useColorExtraction } from '../composables/useColorExtraction';
@@ -82,7 +81,7 @@ const usesDynamicBackground = computed(() => isDynamicBackground(props.backgroun
 
       <div class="info-container">
         <div v-if="track" class="track-info">
-          <h1 class="title">{{ track.title }}<TrackFavoriteIcon /></h1>
+          <h1 class="title">{{ track.title }}</h1>
           <p class="artist">{{ track.artist }}</p>
           <p class="album">{{ track.album }}</p>
           <p v-if="discLine" class="disc-title" data-testid="disc-title">{{ discLine }}</p>
@@ -273,8 +272,10 @@ const usesDynamicBackground = computed(() => isDynamicBackground(props.backgroun
   white-space: nowrap;
 }
 
+/* One step smaller than the album line. */
 .disc-title {
   margin-top: 0.25rem;
+  font-size: calc(var(--text-sm) * var(--font-scale, 1));
 }
 
 /* The text column is narrow beside the larger cover: let these use two lines. */
@@ -307,7 +308,7 @@ const usesDynamicBackground = computed(() => isDynamicBackground(props.backgroun
 }
 
 .progress-container :deep(.up-next-preview) {
-  margin-top: 0.4rem;
+  margin-top: 1rem;
   font-size: calc(var(--text-sm) * var(--font-scale, 1));
 }
 
@@ -399,9 +400,12 @@ const usesDynamicBackground = computed(() => isDynamicBackground(props.backgroun
     font-size: calc(var(--text-xl) * var(--font-scale, 1));
   }
 
-  .album,
-  .disc-title {
+  .album {
     font-size: calc(var(--text-lg) * var(--font-scale, 1));
+  }
+
+  .disc-title {
+    font-size: calc(var(--text-base) * var(--font-scale, 1));
   }
 
   .zone-indicator {
@@ -418,9 +422,12 @@ const usesDynamicBackground = computed(() => isDynamicBackground(props.backgroun
     font-size: calc(var(--text-2xl) * var(--font-scale, 1));
   }
 
-  .album,
-  .disc-title {
+  .album {
     font-size: calc(var(--text-xl) * var(--font-scale, 1));
+  }
+
+  .disc-title {
+    font-size: calc(var(--text-lg) * var(--font-scale, 1));
   }
 }
 
@@ -433,9 +440,12 @@ const usesDynamicBackground = computed(() => isDynamicBackground(props.backgroun
     font-size: calc(var(--text-3xl) * var(--font-scale, 1));
   }
 
-  .album,
-  .disc-title {
+  .album {
     font-size: calc(var(--text-2xl) * var(--font-scale, 1));
+  }
+
+  .disc-title {
+    font-size: calc(var(--text-xl) * var(--font-scale, 1));
   }
 }
 </style>
