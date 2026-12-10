@@ -65,6 +65,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  roonLibraryTesting.clearDiscCoverCache();
   setFakeState(makeObjects());
 });
 
@@ -157,6 +158,57 @@ describe('readRoonLibraryDetails quality and disc', () => {
     });
   });
 
+  it('has no disc line for a single-disc album, even when the track has a media title', async () => {
+    const state = setFakeState(makeObjects({ track: { MediaNumber: 1, MediaTitle: 'Original Album' }, album: { MediaCount: 1 } }));
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ disc: null });
+    expect(state.albumCalls).toEqual([]);
+  });
+
+  it('reads each album and disc cover once, then answers from the cache', async () => {
+    const state = setFakeState(makeObjects({ track: { MediaNumber: 2 }, album: { MediaCount: 2, AlbumId: 77n } }));
+    state.fullAlbum = fullAlbumWithDiscs([
+      { MediaNumber: 2, Title: 'Mono', Image: { 'Image::Url': 'broker:///image/bbbb.__ROON_IMAGE_SIZE__.jpg' } },
+    ]);
+
+    for (let read = 0; read < 3; read += 1) {
+      await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
+        disc: { number: 2, title: 'Mono' },
+        discImageKey: 'bbbb',
+      });
+    }
+    expect(state.albumCalls).toHaveLength(1);
+  });
+
+  it('waits briefly for an album that arrives after GetAlbum answers', async () => {
+    const state = setFakeState(makeObjects({ track: { MediaNumber: 2 }, album: { MediaCount: 2 } }));
+    state.fullAlbum = fullAlbumWithDiscs([
+      { MediaNumber: 2, Image: { 'Image::Url': 'broker:///image/late.__ROON_IMAGE_SIZE__.jpg' } },
+    ]);
+    const graph = state.graph;
+    state.graph = {
+      ...graph,
+      decodeReturnValue: () => {
+        setTimeout(() => graph.decodeReturnValue(), 30);
+        return ref(100n);
+      },
+    };
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ discImageKey: 'late' });
+  });
+
+  it('does not cache an album whose disc list never arrived', async () => {
+    const state = setFakeState(makeObjects({ track: { MediaNumber: 2 }, album: { MediaCount: 2, AlbumId: 78n } }));
+    state.fullAlbum = fullAlbumWithDiscs([{ MediaNumber: 2, Title: 'Mono' }]);
+    const graph = state.graph;
+    state.graph = { ...graph, decodeReturnValue: () => ref(999n) };
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ discImageKey: null });
+    state.graph = graph;
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ disc: { title: 'Mono' } });
+    expect(state.albumCalls).toHaveLength(2);
+  });
+
   it('asks nothing more for a single-disc album', async () => {
     const state = setFakeState(makeObjects({ track: { MediaNumber: 1 }, album: { MediaCount: 1 } }));
 
@@ -205,6 +257,21 @@ describe('readRoonLibraryDetails', () => {
     await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ albumRating: 4 });
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(state.instances[0].options.settleMs).toBe(0);
+  });
+
+  it('keeps waiting while a pushed zone stub has no ZoneId yet', async () => {
+    const state = setFakeState([]);
+    const filled = makeGraph(makeObjects());
+    const stub = { oid: 1n, typeName: 'Sooloos.Broker.Api.Zone', fields: {} };
+    let arrived = false;
+    state.graph = {
+      decodeReturnValue: () => filled.decodeReturnValue(),
+      findByType: (typeName) => (arrived ? filled.findByType(typeName) : typeName === 'Zone' ? [stub] : []),
+      getObject: (oid) => (arrived ? filled.getObject(oid) : undefined),
+    };
+    setTimeout(() => { arrived = true; }, 60);
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ albumRating: 4 });
   });
 
   it('falls back to the album rating only when the profile has no rating', async () => {

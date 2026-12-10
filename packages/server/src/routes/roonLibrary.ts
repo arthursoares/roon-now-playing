@@ -12,6 +12,8 @@ import {
 const MAX_ZONE_ID_LENGTH = 512;
 const MAX_IN_FLIGHT_READS = 4;
 const DEFAULT_CORE_HTTP_PORT = 9330;
+// Details never wait longer than this for a disc cover; a slow cover is picked up on a later read.
+const DISC_ARTWORK_WAIT_MS = 1_500;
 const AUDIO_SOURCES = new Set(['library', 'qobuz', 'tidal', 'streaming']);
 const require = createRequire(import.meta.url);
 
@@ -43,7 +45,7 @@ export function createRoonLibraryRouter(options: {
 }): Router {
   const router = Router();
   const reader = options.reader ?? readRoonLibraryDetails;
-  const cacheArtwork = options.cacheArtwork ?? cacheExternalArtwork;
+  const cacheArtwork = boundedArtworkCacher(options.cacheArtwork ?? cacheExternalArtwork);
   const inFlight = new Map<string, Promise<RoonLibraryRead | null>>();
 
   router.get('/:zoneId', async (req, res) => {
@@ -115,6 +117,30 @@ function sameTarget(
   actual: RoonLibraryTarget | null
 ): boolean {
   return !!actual && targetKey(expected) === targetKey(actual);
+}
+
+/**
+ * Waits at most DISC_ARTWORK_WAIT_MS for a cover, and never starts a second download of
+ * a URL that is still in progress, so a stalled Core image can't hold the read slots.
+ */
+function boundedArtworkCacher(cacheArtwork: ArtworkCacher): ArtworkCacher {
+  const pending = new Map<string, Promise<string | null>>();
+  return async (url) => {
+    let download = pending.get(url);
+    if (!download) {
+      download = cacheArtwork(url).catch(() => null).finally(() => pending.delete(url));
+      pending.set(url, download);
+    }
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        download,
+        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), DISC_ARTWORK_WAIT_MS); }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 }
 
 /** Swap the disc's internal image key for a cached artwork key the displays can load. */

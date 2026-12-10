@@ -95,6 +95,34 @@ describe('Roon library details route', () => {
     expect(JSON.stringify(body)).not.toContain('akghcaaa');
   });
 
+  it('answers without the disc cover when the cover download stalls, and keeps read slots free', async () => {
+    const reader = vi.fn<RoonLibraryReader>(async () => ({
+      albumFavorite: false, albumRating: 4, ratingSource: 'album', trackHeart: 'none',
+      disc: { number: 2, count: 2, title: null, artworkKey: null },
+      discImageKey: 'stalled',
+    }));
+    // Every zone plays the same disc, whose cover never finishes downloading.
+    const cacheArtwork = vi.fn<ArtworkCacher>(() => new Promise(() => {}));
+    const api = await startApi(
+      zoneId => target({ zoneId, queueItemId: Number(zoneId.slice(5)) }),
+      reader,
+      cacheArtwork,
+    );
+
+    const started = Date.now();
+    const responses = await Promise.all(Array.from({ length: 4 }, (_, index) => fetch(`${api}/zone-${index}`)));
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(responses.map(response => response.status)).toEqual([200, 200, 200, 200]);
+    const body = await responses[0].json();
+    expect(body.details).toMatchObject({ albumRating: 4, disc: { number: 2, artworkKey: null } });
+    // The one stalled download is shared rather than started again for each zone.
+    expect(cacheArtwork).toHaveBeenCalledTimes(1);
+
+    // All four read slots are free again for a fifth zone.
+    const later = await fetch(`${api}/zone-5`);
+    expect(later.status).toBe(200);
+  });
+
   it('drops malformed quality and disc values but keeps the rest', async () => {
     const reader = vi.fn<RoonLibraryReader>(async () => ({
       albumFavorite: true, albumRating: 4, ratingSource: 'album', trackHeart: 'none',

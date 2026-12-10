@@ -8,7 +8,13 @@ const SESSION_TIMEOUT_MS = 12_000;
 const GRAPH_WAIT_MS = 2_000;
 const GRAPH_POLL_MS = 20;
 const ALBUM_READ_TIMEOUT_MS = 3_000;
-// Track::ContentSource values seen on a live Core.
+// GetAlbum can answer before the album object and its disc list arrive in the graph.
+const ALBUM_GRAPH_WAIT_MS = 500;
+// Disc covers rarely change, so one GetAlbum per album and disc is enough.
+const DISC_COVER_CACHE_SIZE = 64;
+const DISC_COVER_CACHE_MS = 60 * 60_000;
+// Track::ContentSource (MediaSource) values. Library, Qobuz and streaming were seen on a
+// live Core; TIDAL (128) comes from the MediaSource enum and has not been seen live.
 const CONTENT_SOURCES: Record<number, AudioSource> = { 1: 'library', 128: 'tidal', 256: 'qobuz', 512: 'streaming' };
 const UUID_PATTERN = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
@@ -321,19 +327,63 @@ function readDisc(track: RoonObject | undefined, album: RoonObject | undefined):
   const number = positiveInteger(field(track, 'MediaNumber'));
   const count = positiveInteger(field(album, 'MediaCount')) ?? positiveInteger(field(album, 'MaxMediaNumber'));
   const title = text(field(track, 'MediaTitle'));
-  if (number === null || !((count !== null && count > 1) || number > 1 || title)) return null;
+  // Single-disc albums get no disc line, even when the track carries a media title.
+  if (number === null || count === 1 || !((count !== null && count > 1) || number > 1 || title)) return null;
   return { number, count, title, artworkKey: null };
+}
+
+interface DiscCover {
+  imageKey: string | null;
+  title: string | null;
+}
+
+const discCoverCache = new Map<string, { cover: DiscCover; expires: number }>();
+
+function cachedDiscCover(key: string): DiscCover | undefined {
+  const entry = discCoverCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expires <= Date.now()) {
+    discCoverCache.delete(key);
+    return undefined;
+  }
+  return entry.cover;
+}
+
+function cacheDiscCover(key: string, cover: DiscCover): void {
+  discCoverCache.delete(key);
+  discCoverCache.set(key, { cover, expires: Date.now() + DISC_COVER_CACHE_MS });
+  while (discCoverCache.size > DISC_COVER_CACHE_SIZE) {
+    discCoverCache.delete(discCoverCache.keys().next().value as string);
+  }
+}
+
+/** The album's discs, polling briefly when GetAlbum answers before the graph has them. */
+async function readAlbumDiscs(graph: ObjectGraph, returned: unknown): Promise<unknown[] | undefined> {
+  const deadline = Date.now() + ALBUM_GRAPH_WAIT_MS;
+  for (;;) {
+    const discs = collectionItems(graph, field(dereference(graph, returned), 'Discs'));
+    if (discs || Date.now() >= deadline) return discs;
+    await new Promise((resolve) => setTimeout(resolve, GRAPH_POLL_MS));
+  }
 }
 
 /** Roon's per-disc covers come only with the full album (Library::GetAlbum). */
 async function readDiscCover(
   sdk: InternalRoonSdk,
   client: InternalRoonClient,
+  target: RoonLibraryTarget,
   album: RoonObject | undefined,
   disc: DiscInfo,
-): Promise<{ imageKey: string | null; title: string | null }> {
-  const none = { imageKey: null, title: null };
+): Promise<DiscCover> {
+  const none: DiscCover = { imageKey: null, title: null };
   if (!sdk.refArgs || !client.call || !client.graph.decodeReturnValue || album?.oid === undefined) return none;
+  const albumId = field(album, 'AlbumId');
+  const cacheKey = typeof albumId === 'bigint' || typeof albumId === 'number'
+    ? JSON.stringify([target.coreId, String(albumId), disc.number])
+    : undefined;
+  const cached = cacheKey ? cachedDiscCover(cacheKey) : undefined;
+  if (cached) return cached;
+
   let timer: NodeJS.Timeout | undefined;
   try {
     const result = await Promise.race([
@@ -346,15 +396,21 @@ async function readDiscCover(
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ALBUM_READ_TIMEOUT_MS); }),
     ]);
     if (!result?.success || !result.payload.length) return none;
-    const full = dereference(client.graph, client.graph.decodeReturnValue(Uint8Array.from(result.payload)));
-    for (const item of collectionItems(client.graph, field(full, 'Discs')) ?? []) {
+    const returned = client.graph.decodeReturnValue(Uint8Array.from(result.payload));
+    const discs = await readAlbumDiscs(client.graph, returned);
+    // Without the disc list nothing is known yet: don't cache, so the next read tries again.
+    if (!discs) return none;
+    let cover = none;
+    for (const item of discs) {
       const entry = inlineOrReference(client.graph, item);
       if (positiveInteger(field(entry, 'MediaNumber')) !== disc.number) continue;
       const url = field(inlineOrReference(client.graph, field(entry, 'Image')), 'Url');
       const match = typeof url === 'string' ? /^broker:\/\/\/image\/([A-Za-z0-9_-]+)\./.exec(url) : null;
-      return { imageKey: match?.[1] ?? null, title: text(field(entry, 'Title')) };
+      cover = { imageKey: match?.[1] ?? null, title: text(field(entry, 'Title')) };
+      break;
     }
-    return none;
+    if (cacheKey) cacheDiscCover(cacheKey, cover);
+    return cover;
   } catch {
     return none;
   } finally {
@@ -379,7 +435,8 @@ function graphHasZone(graph: ObjectGraph, targetZoneId: string): boolean {
   const zones = graph.findByType('Zone');
   if (zones.length === 0) return false;
   const zone = zones.find((candidate) => zoneId(candidate) === targetZoneId);
-  if (!zone) return true;
+  // A zone pushed as a stub has no ZoneId yet and may still turn out to be the target.
+  if (!zone) return zones.every((candidate) => zoneId(candidate) !== undefined);
   const nowPlaying = field(zone, 'NowPlaying');
   if (!isReference(nowPlaying)) return true;
   const item = dereference(graph, nowPlaying);
@@ -439,7 +496,7 @@ export async function readRoonLibraryDetails(
     if (!read) return null;
     const { details, album } = read;
     if (!details.disc) return details;
-    const cover = await readDiscCover(sdk, client, album, details.disc);
+    const cover = await readDiscCover(sdk, client, target, album, details.disc);
     return {
       ...details,
       disc: { ...details.disc, title: details.disc.title ?? cover.title },
@@ -458,4 +515,5 @@ export const roonLibraryTesting = {
   brokerIdFromCoreId,
   decodeBoolProfileData,
   decodeNullableIntProfileData,
+  clearDiscCoverCache: () => discCoverCache.clear(),
 };
