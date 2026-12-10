@@ -32,6 +32,29 @@ export interface LibraryDetails {
   albumRating: number | null;
   ratingSource: 'profile' | 'album' | null;
   trackHeart: 'favorite' | 'none' | 'banned' | null;
+  /** The playing file's format and where Roon plays it from; null when unknown. */
+  quality?: AudioQuality | null;
+  /** Set only for a track on an album of more than one disc. */
+  disc?: DiscInfo | null;
+}
+
+export type AudioSource = 'library' | 'qobuz' | 'tidal' | 'streaming';
+
+export interface AudioQuality {
+  source: AudioSource | null;
+  /** Roon's file format name, e.g. "Flac", "Alac", "Dsf". */
+  format: string | null;
+  sampleRate: number | null;
+  /** 1 for DSD. */
+  bitDepth: number | null;
+}
+
+export interface DiscInfo {
+  number: number;
+  count: number | null;
+  title: string | null;
+  /** Cached artwork key for the disc's own cover, served by /api/artwork/:key. */
+  artworkKey: string | null;
 }
 
 export interface LibraryDetailsResponse {

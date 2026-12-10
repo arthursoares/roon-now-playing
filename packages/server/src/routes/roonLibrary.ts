@@ -1,20 +1,27 @@
 import { Router } from 'express';
 import { createRequire } from 'node:module';
-import type { LibraryDetails, LibraryDetailsResponse } from '@roon-screen-cover/shared';
+import type { AudioQuality, DiscInfo, LibraryDetails, LibraryDetailsResponse } from '@roon-screen-cover/shared';
+import { cacheExternalArtwork } from '../artwork.js';
 import type { RoonClient } from '../roon.js';
 import {
   readRoonLibraryDetails,
+  type RoonLibraryRead,
   type RoonLibraryTarget,
 } from '../roonLibrary.js';
 
 const MAX_ZONE_ID_LENGTH = 512;
 const MAX_IN_FLIGHT_READS = 4;
+const DEFAULT_CORE_HTTP_PORT = 9330;
+const AUDIO_SOURCES = new Set(['library', 'qobuz', 'tidal', 'streaming']);
 const require = createRequire(import.meta.url);
 
 export type RoonLibraryReader = (
   sdkPath: string,
   target: RoonLibraryTarget
-) => Promise<LibraryDetails | null>;
+) => Promise<RoonLibraryRead | null>;
+
+/** Caches an image URL and returns its /api/artwork key. */
+export type ArtworkCacher = (url: string) => Promise<string | null>;
 
 export function resolveRoonLibrarySdk(
   roonEnabled: boolean,
@@ -32,10 +39,12 @@ export function createRoonLibraryRouter(options: {
   roonClient: Pick<RoonClient, 'getLibraryTarget'>;
   sdkPath: string;
   reader?: RoonLibraryReader;
+  cacheArtwork?: ArtworkCacher;
 }): Router {
   const router = Router();
   const reader = options.reader ?? readRoonLibraryDetails;
-  const inFlight = new Map<string, Promise<LibraryDetails | null>>();
+  const cacheArtwork = options.cacheArtwork ?? cacheExternalArtwork;
+  const inFlight = new Map<string, Promise<RoonLibraryRead | null>>();
 
   router.get('/:zoneId', async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -60,7 +69,7 @@ export function createRoonLibraryRouter(options: {
           res.status(503).json({ error: 'Library details unavailable' });
           return;
         }
-        lookup = reader(options.sdkPath, target).finally(() => {
+        lookup = reader(options.sdkPath, target).then((read) => withDiscArtwork(read, target, cacheArtwork)).finally(() => {
           inFlight.delete(key);
         });
         inFlight.set(key, lookup);
@@ -108,6 +117,47 @@ function sameTarget(
   return !!actual && targetKey(expected) === targetKey(actual);
 }
 
+/** Swap the disc's internal image key for a cached artwork key the displays can load. */
+async function withDiscArtwork(
+  read: RoonLibraryRead | null,
+  target: RoonLibraryTarget,
+  cacheArtwork: ArtworkCacher,
+): Promise<RoonLibraryRead | null> {
+  if (!read?.disc || !read.discImageKey || !/^[A-Za-z0-9_-]+$/.test(read.discImageKey)) return read;
+  const host = target.host.includes(':') && !target.host.startsWith('[') ? `[${target.host}]` : target.host;
+  const url = `http://${host}:${target.port ?? DEFAULT_CORE_HTTP_PORT}/image/${read.discImageKey}.jpg`;
+  const artworkKey = await cacheArtwork(url).catch(() => null);
+  return { ...read, disc: { ...read.disc, artworkKey } };
+}
+
+function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function nullable<T>(value: T | null | undefined, valid: (value: T) => boolean): T | null | undefined {
+  if (value === null || value === undefined) return null;
+  return valid(value) ? value : undefined;
+}
+
+function normalizeQuality(value: AudioQuality | null | undefined): AudioQuality | null {
+  if (!value || typeof value !== 'object') return null;
+  const source = nullable(value.source, (item) => AUDIO_SOURCES.has(item));
+  const format = nullable(value.format, (item) => typeof item === 'string' && item.length > 0 && item.length <= 32);
+  const sampleRate = nullable(value.sampleRate, positiveInteger);
+  const bitDepth = nullable(value.bitDepth, (item) => positiveInteger(item) && item <= 64);
+  if (source === undefined || format === undefined || sampleRate === undefined || bitDepth === undefined) return null;
+  return { source, format, sampleRate, bitDepth };
+}
+
+function normalizeDisc(value: DiscInfo | null | undefined): DiscInfo | null {
+  if (!value || typeof value !== 'object' || !positiveInteger(value.number)) return null;
+  const count = nullable(value.count, positiveInteger);
+  const title = nullable(value.title, (item) => typeof item === 'string' && item.length <= 500);
+  const artworkKey = nullable(value.artworkKey, (item) => typeof item === 'string' && /^[A-Za-z0-9_-]+$/.test(item));
+  if (count === undefined || title === undefined || artworkKey === undefined) return null;
+  return { number: value.number, count, title, artworkKey };
+}
+
 function normalizeDetails(value: LibraryDetails | null): LibraryDetails | null {
   if (!value) return null;
   const favoriteValid = value.albumFavorite === null || typeof value.albumFavorite === 'boolean';
@@ -131,10 +181,14 @@ function normalizeDetails(value: LibraryDetails | null): LibraryDetails | null {
     (value.albumRating === null) !== (value.ratingSource === null)
   ) return null;
 
+  const quality = normalizeQuality(value.quality);
+  const disc = normalizeDisc(value.disc);
   return {
     albumFavorite: value.albumFavorite,
     albumRating: value.albumRating,
     ratingSource: value.ratingSource,
     trackHeart: value.trackHeart,
+    ...(quality ? { quality } : {}),
+    ...(disc ? { disc } : {}),
   };
 }

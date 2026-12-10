@@ -20,7 +20,7 @@ interface RoonCore {
     RoonApiTransport?: RoonApiTransport;
     RoonApiImage?: RoonApiImage;
   };
-  moo?: { transport?: { host?: unknown } };
+  moo?: { transport?: { host?: unknown; port?: unknown } };
 }
 
 interface RoonNowPlaying {
@@ -221,6 +221,7 @@ export class RoonClient extends EventEmitter {
     const core = this.core;
     const zone = this.zones.get(zoneId);
     const host = core?.moo?.transport?.host;
+    const port = core?.moo?.transport?.port;
     if (!core?.core_id || typeof host !== 'string' || !host.trim() || !zone || zone.state === 'stopped') {
       return null;
     }
@@ -236,6 +237,7 @@ export class RoonClient extends EventEmitter {
       connectionGeneration: this.connectionGeneration,
       zoneId,
       track,
+      ...(typeof port === 'number' && Number.isSafeInteger(port) && port > 0 ? { port } : {}),
       ...(typeof queueItemId === 'number' && Number.isSafeInteger(queueItemId) && queueItemId >= 0
         ? { queueItemId }
         : {}),

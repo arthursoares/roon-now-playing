@@ -25,6 +25,8 @@ interface FakeState {
   graph: ReturnType<typeof makeGraph>;
   profileId: Buffer;
   instances: Array<{ options: { host: string; serverBrokerId: Buffer; settleMs?: number }; closeCount: number }>;
+  albumCalls: string[];
+  fullAlbum?: unknown;
 }
 
 let fixtureDirectory: string;
@@ -45,8 +47,15 @@ class RoonClient {
   async connect() {}
   close() { this.closeCount += 1; }
   profile() { return globalThis.${FAKE_STATE_KEY}.profileId; }
+  async call(service, method, _params, args) {
+    const state = globalThis.${FAKE_STATE_KEY};
+    state.albumCalls.push(service + '::' + method + ':' + args.toString());
+    return state.fullAlbum === undefined ? { success: false, payload: Buffer.alloc(0) } : { success: true, payload: Buffer.from([1]) };
+  }
 }
-module.exports = { RoonClient };
+const Arg = { ref: (oid) => 'ref:' + oid };
+const buildArgs = (args) => Buffer.from(args.join(','));
+module.exports = { RoonClient, Arg, buildArgs };
 `);
 });
 
@@ -92,6 +101,70 @@ describe('ProfileData decoders', () => {
   });
 });
 
+describe('readRoonLibraryDetails quality and disc', () => {
+  it('reads the format and source from the playing track', async () => {
+    setFakeState(makeObjects({ track: { ContentSource: 256, FileFormat: 'Flac', SampleRate: 96000, BitDepth: 24 } }));
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
+      quality: { source: 'qobuz', format: 'Flac', sampleRate: 96000, bitDepth: 24 },
+      disc: null,
+    });
+  });
+
+  it('keeps an unknown source as null and has no quality without any fields', async () => {
+    setFakeState(makeObjects({ track: { ContentSource: 4096, FileFormat: 'Dsf', SampleRate: 2822400, BitDepth: 1 } }));
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
+      quality: { source: null, format: 'Dsf', sampleRate: 2822400, bitDepth: 1 },
+    });
+
+    setFakeState(makeObjects());
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ quality: null });
+  });
+
+  it('adds the disc and its own cover for an album of several discs', async () => {
+    const state = setFakeState(makeObjects({
+      track: { MediaNumber: 3, MediaTitle: 'Sessions and Demos' },
+      album: { MediaCount: 4 },
+    }));
+    state.fullAlbum = fullAlbumWithDiscs([
+      { MediaNumber: 1, Title: 'First Mix', Image: { 'Image::Url': 'broker:///image/aaaa.__ROON_IMAGE_SIZE__.jpg' } },
+      { MediaNumber: 3, Title: 'Sessions and Demos', Image: { 'Image::Url': 'broker:///image/cccc.__ROON_IMAGE_SIZE__.jpg' } },
+    ]);
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
+      disc: { number: 3, count: 4, title: 'Sessions and Demos', artworkKey: null },
+      discImageKey: 'cccc',
+    });
+    expect(state.albumCalls).toEqual(['Library::GetAlbum:ref:6']);
+  });
+
+  it('takes the disc title from the album when the track has none, and tolerates a disc without a cover', async () => {
+    const state = setFakeState(makeObjects({ track: { MediaNumber: 2 }, album: { MaxMediaNumber: 2 } }));
+    state.fullAlbum = fullAlbumWithDiscs([{ MediaNumber: 2, Title: 'Mono' }]);
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
+      disc: { number: 2, count: 2, title: 'Mono' },
+      discImageKey: null,
+    });
+  });
+
+  it('keeps the disc number when the full album cannot be read', async () => {
+    setFakeState(makeObjects({ track: { MediaNumber: 2 }, album: { MediaCount: 2 } }));
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
+      disc: { number: 2, count: 2, title: null },
+      discImageKey: null,
+    });
+  });
+
+  it('asks nothing more for a single-disc album', async () => {
+    const state = setFakeState(makeObjects({ track: { MediaNumber: 1 }, album: { MediaCount: 1 } }));
+
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({ disc: null });
+    expect(state.albumCalls).toEqual([]);
+  });
+});
+
 describe('readRoonLibraryDetails', () => {
   it.each([false, true])('reads the exact current track and normalizes a personal half-star rating (full objects: %s)', async (fullObjects) => {
     const state = setFakeState(makeObjects({
@@ -107,6 +180,8 @@ describe('readRoonLibraryDetails', () => {
       albumFavorite: false,
       ratingSource: 'profile',
       trackHeart: 'favorite',
+      quality: null,
+      disc: null,
     });
     expect(state.instances).toHaveLength(1);
     expect(state.instances[0].options.host).toBe('192.0.2.1');
@@ -120,6 +195,7 @@ describe('readRoonLibraryDetails', () => {
     const filled = makeGraph(makeObjects());
     let arrived = false;
     state.graph = {
+      decodeReturnValue: () => filled.decodeReturnValue(),
       findByType: (typeName) => (arrived ? filled.findByType(typeName) : []),
       getObject: (oid) => (arrived ? filled.getObject(oid) : undefined),
     };
@@ -143,6 +219,8 @@ describe('readRoonLibraryDetails', () => {
       albumFavorite: true,
       ratingSource: 'album',
       trackHeart: 'none',
+      quality: null,
+      disc: null,
     });
   });
 
@@ -155,13 +233,13 @@ describe('readRoonLibraryDetails', () => {
       profileRating: nullableIntProfileData([[PROFILE_ID, 9], [OTHER_PROFILE_ID, 5]]),
     };
     setFakeState(makeObjects(profileFields));
-    await expect(readRoonLibraryDetails(fixturePath, sameTrack)).resolves.toEqual({
+    await expect(readRoonLibraryDetails(fixturePath, sameTrack)).resolves.toMatchObject({
       albumFavorite: true, albumRating: 4.5, ratingSource: 'profile', trackHeart: 'favorite',
     });
 
     const second = setFakeState(makeObjects({ ...profileFields, transportProfileId: OTHER_PROFILE_ID }));
     second.profileId = OTHER_PROFILE_ID;
-    await expect(readRoonLibraryDetails(fixturePath, sameTrack)).resolves.toEqual({
+    await expect(readRoonLibraryDetails(fixturePath, sameTrack)).resolves.toMatchObject({
       albumFavorite: false, albumRating: 2.5, ratingSource: 'profile', trackHeart: 'banned',
     });
   });
@@ -203,7 +281,7 @@ describe('readRoonLibraryDetails', () => {
       albumRating: 8,
     }));
 
-    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toEqual({
+    await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
       albumRating: null,
       albumFavorite: true,
       ratingSource: null,
@@ -216,7 +294,7 @@ describe('readRoonLibraryDetails', () => {
     async (albumFavorite) => {
       setFakeState(makeObjects({ albumFavorite, favorite: true, banned: false }));
 
-      await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toEqual({
+      await expect(readRoonLibraryDetails(fixturePath, target())).resolves.toMatchObject({
         albumFavorite: null,
         albumRating: 4,
         ratingSource: 'album',
@@ -249,6 +327,7 @@ function setFakeState(objects: FakeObject[]): FakeState {
     graph: makeGraph(objects),
     profileId: PROFILE_ID,
     instances: [],
+    albumCalls: [],
   };
   (globalThis as Record<string, unknown>)[FAKE_STATE_KEY] = state;
   return state;
@@ -257,6 +336,12 @@ function setFakeState(objects: FakeObject[]): FakeState {
 function makeGraph(objects: FakeObject[]) {
   const byId = new Map(objects.map((object) => [object.oid.toString(), object]));
   return {
+    decodeReturnValue(): unknown {
+      const full = (globalThis as unknown as Record<string, FakeState | undefined>)[FAKE_STATE_KEY]?.fullAlbum as FakeObject[] | undefined;
+      if (!full) return undefined;
+      for (const object of full) byId.set(object.oid.toString(), object);
+      return ref(full[0].oid);
+    },
     findByType(typeName: string): FakeObject[] {
       return objects.filter((object) => object.typeName === typeName || object.typeName.endsWith(`.${typeName}`));
     },
@@ -280,6 +365,8 @@ function makeObjects(options: {
   profileRating?: Buffer;
   albumRating?: number | null;
   fullObjects?: boolean;
+  track?: Record<string, unknown>;
+  album?: Record<string, unknown>;
 } = {}): FakeObject[] {
   const zoneId = options.zoneId ?? ZONE_ID;
   const transportItemId = Object.hasOwn(options, 'transportItemId') ? options.transportItemId : 42n;
@@ -308,13 +395,35 @@ function makeObjects(options: {
       Album: ref(6n),
       IsFavorite: options.favorite ?? boolProfileData([]),
       IsBanned: options.banned ?? boolProfileData([]),
+      ...options.track,
     }),
     object(6n, options.fullObjects ? 'Sooloos.Broker.Api.Album' : 'Sooloos.Broker.Api.AlbumLite', {
       Title: options.albumTitle ?? 'Current Album',
       IsFavorite: options.albumFavorite,
       ProfileRating: options.profileRating ?? nullableIntProfileData([]),
       Rating: Object.hasOwn(options, 'albumRating') ? options.albumRating : 8,
+      ...options.album,
     }),
+  ];
+}
+
+/** A decoded Library::GetAlbum result: the album with its inline disc entries. */
+function fullAlbumWithDiscs(discs: Array<{ MediaNumber: number; Title?: string; Image?: Record<string, unknown> }>): FakeObject[] {
+  return [
+    object(100n, 'Sooloos.Broker.Api.Album', { Discs: ref(101n) }),
+    {
+      oid: 101n,
+      typeName: 'Sooloos.Broker.Api.DataList<Sooloos.Broker.Api.Disc>',
+      fields: {
+        $count: discs.length,
+        $items: discs.map((disc) => ({
+          $type: 'Sooloos.Broker.Api.Disc',
+          'int Sooloos.Broker.Api.Disc::MediaNumber': disc.MediaNumber,
+          ...(disc.Title ? { 'string Sooloos.Broker.Api.Disc::Title': disc.Title } : {}),
+          ...(disc.Image ? { 'Sooloos.Broker.Api.Image Sooloos.Broker.Api.Disc::Image': { $type: 'Sooloos.Broker.Api.Image', ...disc.Image } } : {}),
+        })),
+      },
+    },
   ];
 }
 
