@@ -37,6 +37,7 @@ describe('shared configuration registries', () => {
       'basic',
       'album-wall',
       'album-gallery',
+      'boxset',
       'vu',
       'spectrum',
       'visualizer',
@@ -44,9 +45,9 @@ describe('shared configuration registries', () => {
     expect(new Set(LAYOUTS).size).toBe(LAYOUTS.length);
   });
 
-  it('keeps dedicated audio layouts out of the default tap cycle', () => {
+  it('keeps Box Set and dedicated audio layouts out of the default tap cycle', () => {
     expect(DEFAULT_CYCLE_LAYOUTS).toEqual(
-      LAYOUTS.filter((layout) => !['vu', 'spectrum', 'visualizer'].includes(layout)),
+      LAYOUTS.filter((layout) => !['boxset', 'vu', 'spectrum', 'visualizer'].includes(layout)),
     );
   });
 

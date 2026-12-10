@@ -76,7 +76,8 @@ export const DEFAULT_CYCLE_LAYOUTS = [
   'album-wall',
   'album-gallery',
 ] as const;
-export const LAYOUTS = [...DEFAULT_CYCLE_LAYOUTS, 'vu', 'spectrum', 'visualizer'] as const;
+// Box Set is opt-in: for non-box-set albums it is Detailed with the format badge.
+export const LAYOUTS = [...DEFAULT_CYCLE_LAYOUTS, 'boxset', 'vu', 'spectrum', 'visualizer'] as const;
 export type LayoutType = (typeof LAYOUTS)[number];
 
 // Visualizer scenes (sub-options of the `visualizer` layout).
