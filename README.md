@@ -120,6 +120,7 @@ Example: `http://localhost:3000/?zone=Office&layout=detailed&background=gradient
 | `facts-carousel` | Blurred artwork background with the rotating fact shown as large type, plus a compact now-playing chip. Sized for legibility on TVs. |
 | `basic` | Legacy-compatible layout for older browsers (iOS 12+). Artwork with title, artist, album, and progress bar. Auto-adapts to portrait/landscape. |
 | `album-wall` | A prominent current album with a gallery of recent albums from the selected zone. History persists across restarts and supports Roon and external sources. |
+| `boxset` | Detailed for box sets: each disc's own cover with the box set's cover under the details, a disc line ("Disc 3 · Sessions and Demos"), and a badge with the source and format ("Qobuz · FLAC 24-bit / 96 kHz"). Single-disc albums look like Detailed with the badge. No ratings or favorites. Not in the default tap cycle; read from Roon's internal library API. |
 | `album-gallery` | Covers-only mosaic using up to 12 recent albums. Square artwork repeats to fill a dense screen-wide grid; the viewport clips the outer tiles. |
 | `vu` | Dedicated stereo needle meters with a compact artwork, track, progress, and DAC strip. |
 | `spectrum` | Dedicated 24-band spectrum analyzer with the same now-playing strip. |

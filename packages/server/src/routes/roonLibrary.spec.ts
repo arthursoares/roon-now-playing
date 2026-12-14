@@ -9,6 +9,7 @@ import type { RoonLibraryTarget } from '../roonLibrary.js';
 import {
   createRoonLibraryRouter,
   resolveRoonLibrarySdk,
+  type ArtworkCacher,
   type RoonLibraryReader,
 } from './roonLibrary.js';
 
@@ -72,6 +73,71 @@ describe('Roon library details route', () => {
     expect(body).not.toContain('zone-a');
   });
 
+  it('passes on the quality and caches the disc cover from the Core without exposing its key', async () => {
+    const current = { ...target(), port: 9330 };
+    const reader = vi.fn<RoonLibraryReader>(async () => ({
+      albumFavorite: null, albumRating: null, ratingSource: null, trackHeart: null,
+      quality: { source: 'qobuz', format: 'Flac', sampleRate: 96000, bitDepth: 24 },
+      disc: { number: 3, count: 4, title: 'Sessions and Demos', artworkKey: null },
+      discImageKey: 'akghcaaa',
+    }));
+    const cacheArtwork = vi.fn<ArtworkCacher>(async () => 'cached123');
+    const api = await startApi(() => current, reader, cacheArtwork);
+
+    const response = await fetch(`${api}/zone-a`);
+    expect(response.status).toBe(200);
+    expect(cacheArtwork).toHaveBeenCalledExactlyOnceWith('http://private-host:9330/image/akghcaaa.jpg');
+    const body = await response.json();
+    expect(body.details).toMatchObject({
+      quality: { source: 'qobuz', format: 'Flac', sampleRate: 96000, bitDepth: 24 },
+      disc: { number: 3, count: 4, title: 'Sessions and Demos', artworkKey: 'cached123' },
+    });
+    expect(JSON.stringify(body)).not.toContain('akghcaaa');
+  });
+
+  it('answers without the disc cover when the cover download stalls, and keeps read slots free', async () => {
+    const reader = vi.fn<RoonLibraryReader>(async () => ({
+      albumFavorite: false, albumRating: 4, ratingSource: 'album', trackHeart: 'none',
+      disc: { number: 2, count: 2, title: null, artworkKey: null },
+      discImageKey: 'stalled',
+    }));
+    // Every zone plays the same disc, whose cover never finishes downloading.
+    const cacheArtwork = vi.fn<ArtworkCacher>(() => new Promise(() => {}));
+    const api = await startApi(
+      zoneId => target({ zoneId, queueItemId: Number(zoneId.slice(5)) }),
+      reader,
+      cacheArtwork,
+    );
+
+    const started = Date.now();
+    const responses = await Promise.all(Array.from({ length: 4 }, (_, index) => fetch(`${api}/zone-${index}`)));
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(responses.map(response => response.status)).toEqual([200, 200, 200, 200]);
+    const body = await responses[0].json();
+    expect(body.details).toMatchObject({ albumRating: 4, disc: { number: 2, artworkKey: null } });
+    // The one stalled download is shared rather than started again for each zone.
+    expect(cacheArtwork).toHaveBeenCalledTimes(1);
+
+    // All four read slots are free again for a fifth zone.
+    const later = await fetch(`${api}/zone-5`);
+    expect(later.status).toBe(200);
+  });
+
+  it('drops malformed quality and disc values but keeps the rest', async () => {
+    const reader = vi.fn<RoonLibraryReader>(async () => ({
+      albumFavorite: true, albumRating: 4, ratingSource: 'album', trackHeart: 'none',
+      quality: { source: 'cassette', format: 'Flac', sampleRate: 44100, bitDepth: 16 } as never,
+      disc: { number: 0, count: 2, title: null, artworkKey: null },
+      discImageKey: '../escape',
+    }));
+    const cacheArtwork = vi.fn<ArtworkCacher>(async () => 'never');
+    const api = await startApi(() => target(), reader, cacheArtwork);
+
+    const body = await (await fetch(`${api}/zone-a`)).json();
+    expect(cacheArtwork).not.toHaveBeenCalled();
+    expect(body.details).toEqual({ albumFavorite: true, albumRating: 4, ratingSource: 'album', trackHeart: 'none' });
+  });
+
   it('reads fresh profile details on sequential requests for the same playback', async () => {
     const current = target();
     const reader = vi.fn<RoonLibraryReader>()
@@ -128,13 +194,15 @@ describe('Roon library details route', () => {
 
   async function startApi(
     getTarget: (zoneId: string) => RoonLibraryTarget | null,
-    reader: RoonLibraryReader
+    reader: RoonLibraryReader,
+    cacheArtwork?: ArtworkCacher,
   ): Promise<string> {
     const app = express();
     app.use('/api/roon/library-details', createRoonLibraryRouter({
       roonClient: { getLibraryTarget: getTarget },
       sdkPath: '/trusted/sdk/index.js',
       reader,
+      cacheArtwork,
     }));
     server = createServer(app);
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));

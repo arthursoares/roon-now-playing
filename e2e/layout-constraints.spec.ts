@@ -226,14 +226,16 @@ test.describe('Library rating metadata', () => {
       await expectFixture(page, layout);
       const root = page.locator(`.${layout}-layout`);
       const rating = root.locator('.album-rating-metadata');
-      const showsAlbumRating = layout !== 'album-gallery';
+      // Box Set's disc and box covers take the place of the rating.
+      const showsAlbumRating = layout !== 'album-gallery' && layout !== 'boxset';
       const expectRating = () => showsAlbumRating
         ? expect(rating).toBeVisible() : expect(rating).toHaveCount(0);
       const titleFree = ['cover', 'fullscreen', 'album-gallery'].includes(layout);
+      const showsHeart = !titleFree && layout !== 'boxset';
       const next = root.getByText('Bodysnatchers', { exact: false });
       if (layout !== 'visualizer') {
         await expectRating();
-        await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
+        await expect(root.locator('.track-favorite-icon')).toHaveCount(showsHeart ? 1 : 0);
         if (!titleFree) await expect(next).toBeVisible();
       }
 
@@ -332,7 +334,7 @@ test.describe('Library rating metadata', () => {
       if (!titleFree) await expect(next).toBeVisible();
       displaySocket!.send(JSON.stringify({ type: 'remote_settings', showRatingMetadata: true }));
       await expectRating();
-      await expect(root.locator('.track-favorite-icon')).toHaveCount(titleFree ? 0 : 1);
+      await expect(root.locator('.track-favorite-icon')).toHaveCount(showsHeart ? 1 : 0);
 
       const queueRow = root.locator('.up-next');
       if (['basic', 'album-wall', 'vu', 'spectrum'].includes(layout)) {
@@ -583,6 +585,82 @@ test.describe('Responsive Layout Behavior', () => {
 
     expect(direction).toBe('row');
   });
+});
+
+/**
+ * Scenario: Box Set shows the playing disc's cover and the box set's below the details
+ *   Given library details with a disc that has its own cover, and the track's format
+ *   When the Box Set layout renders
+ *   Then the disc cover is the main artwork, the box set cover sits under the zone line,
+ *     the format badge is on the zone line, and everything stays on screen
+ */
+test.describe('Box Set layout', () => {
+  const DISC_COVER = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600">
+    <rect width="600" height="600" fill="#24476b"/><circle cx="300" cy="300" r="190" fill="#e8c547"/>
+    <text x="300" y="325" font-family="sans-serif" font-size="72" text-anchor="middle" fill="#24476b">DISC 3</text></svg>`;
+
+  for (const withDisc of [true, false]) {
+    test(`${withDisc ? 'box set disc' : 'single-disc album'} fits the screen`, async ({ page }, testInfo) => {
+      let track: Track | null = null;
+      await page.routeWebSocket(/\/ws$/, (socket) => {
+        const upstream = socket.connectToServer();
+        upstream.onMessage((data) => {
+          const message = JSON.parse(data.toString());
+          if (message.type === 'now_playing') track = message.track;
+          socket.send(message.type === 'connection'
+            ? JSON.stringify({ ...message, roon_connected: true, roon_enabled: true })
+            : data);
+        });
+      });
+      await page.route('**/api/artwork/test-disc-3', (route) => route.fulfill({
+        contentType: 'image/svg+xml', body: DISC_COVER,
+      }));
+      await page.route('**/api/roon/library-details/*', (route) => route.fulfill({
+        json: {
+          track,
+          details: {
+            albumFavorite: true, albumRating: 4.5, ratingSource: 'profile', trackHeart: 'favorite',
+            quality: { source: 'qobuz', format: 'Flac', sampleRate: 96000, bitDepth: 24 },
+            ...(withDisc ? { disc: { number: 3, count: 4, title: 'Sessions, Demos and the Single', artworkKey: 'test-disc-3' } } : {}),
+          },
+        },
+      }));
+
+      await page.goto(fixtureUrl('boxset', 'black'));
+      await expectFixture(page, 'boxset');
+      const root = page.locator('.boxset-layout');
+      const badge = root.locator('.zone-indicator [data-testid="quality-badge"]');
+      await expect(badge).toHaveText('Qobuz · FLAC 24-bit / 96 kHz');
+      await expect(root.locator('.album-rating-metadata')).toHaveCount(0);
+
+      const box = root.locator('[data-testid="box-cover"]');
+      if (withDisc) {
+        await expect(root.locator('img.artwork')).toHaveAttribute('src', '/api/artwork/test-disc-3');
+        await expect(root.locator('[data-testid="disc-title"]')).toHaveText('Disc 3 · Sessions, Demos and the Single');
+        await expect(box).toBeVisible();
+        await expect(box).toBeInViewport({ ratio: 1 });
+        const zone = await root.locator('.zone-indicator').boundingBox();
+        const cover = await box.boundingBox();
+        expect(cover!.y).toBeGreaterThanOrEqual(zone!.y + zone!.height);
+      } else {
+        await expect(box).toHaveCount(0);
+        await expect(root.locator('[data-testid="disc-title"]')).toHaveCount(0);
+      }
+      await expect(badge).toBeInViewport({ ratio: 1 });
+      await expect(root.locator('.title')).toBeInViewport({ ratio: 1 });
+
+      if (process.env.MATRIX_LAYOUTS) {
+        const directory = path.join(SCREENSHOT_DIR, 'boxset', testInfo.project.name);
+        fs.mkdirSync(directory, { recursive: true });
+        await page.screenshot({ path: path.join(directory, `boxset-${withDisc ? 'disc' : 'single'}.jpg`), type: 'jpeg', animations: 'disabled' });
+        if (withDisc) {
+          await page.goto(fixtureUrl('detailed', 'black'));
+          await expectFixture(page, 'detailed');
+          await page.screenshot({ path: path.join(directory, 'detailed-before.jpg'), type: 'jpeg', animations: 'disabled' });
+        }
+      }
+    });
+  }
 });
 
 test.describe('All Layouts Smoke Test', () => {

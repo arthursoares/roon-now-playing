@@ -7,6 +7,7 @@ import { useNowPlaying } from '../composables/useNowPlaying';
 import type { PlaybackProgress } from '../utils/progress';
 import MinimalLayout from '../layouts/MinimalLayout.vue';
 import DetailedLayout from '../layouts/DetailedLayout.vue';
+import BoxsetLayout from '../layouts/BoxsetLayout.vue';
 import FullscreenLayout from '../layouts/FullscreenLayout.vue';
 import AmbientLayout from '../layouts/AmbientLayout.vue';
 import CoverLayout from '../layouts/CoverLayout.vue';
@@ -83,6 +84,8 @@ const layoutComponent = computed(() => {
       return FactsCarouselLayout;
     case 'basic':
       return BasicLayout;
+    case 'boxset':
+      return BoxsetLayout;
     case 'album-wall':
     case 'album-gallery':
       return AlbumWallLayout;

@@ -13,6 +13,7 @@ export const LAYOUT_DESCRIPTIONS: Record<LayoutType, string> = {
   basic: 'Artwork and track details for older browsers.',
   'album-wall': 'Highlights the current album beside recent covers.',
   'album-gallery': 'Fills the screen with a covers-only mosaic of recent albums.',
+  boxset: 'Detailed, with the playing disc\'s own cover and the box set\'s under the details, plus the track\'s format and source.',
   vu: 'Stereo needle meters with a compact now-playing strip.',
   spectrum: '24-band spectrum analyzer with a compact now-playing strip.',
   visualizer: 'Audio-reactive scenes built around the album cover; needs the audio meter helper.',
@@ -24,6 +25,7 @@ const NO_BACKGROUNDS: readonly BackgroundType[] = [];
 
 export function getLayoutDisplayName(layout: LayoutType): string {
   if (layout === 'vu') return 'VU';
+  if (layout === 'boxset') return 'Box Set';
   return layout.charAt(0).toUpperCase() + layout.slice(1).replace(/-/g, ' ');
 }
 
