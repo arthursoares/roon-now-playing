@@ -2,22 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.13.0] - 2026-12-20
 
 ### Added
 
+- `GET /api/admin/display-options` lists supported layouts, fonts, backgrounds, and visualizer scenes.
 - **Box Set layout**: Detailed for multi-disc albums. It shows the playing disc's own cover with the box set's cover under the details, a disc line such as "Disc 3 · Sessions and Demos", and a badge with the source and format ("Qobuz · FLAC 24-bit / 96 kHz", "Library · DSD128"). Single-disc albums look like Detailed with the badge. It has no ratings or favorites and isn't in the default tap cycle. The disc and format come from the internal library reader, which keeps working for Box Set when **Ratings and favorites** is off.
 
 ### Changed
 
 - Library details are read as soon as the zone arrives instead of after the reader's fixed two-second settle time.
-
-## [1.13.0] - 2026-12-20
-
-### Added
-
-- The new **Box Set** layout shows per-disc covers and track format when Roon data is available.
-- `GET /api/admin/display-options` lists supported layouts, fonts, backgrounds, and visualizer scenes.
 
 ### Update
 
