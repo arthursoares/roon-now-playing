@@ -12,6 +12,17 @@ All notable changes to this project will be documented in this file.
 
 - Library details are read as soon as the zone arrives instead of after the reader's fixed two-second settle time.
 
+## [1.13.0] - 2026-12-20
+
+### Added
+
+- The new **Box Set** layout shows per-disc covers and track format when Roon data is available.
+- `GET /api/admin/display-options` lists supported layouts, fonts, backgrounds, and visualizer scenes.
+
+### Update
+
+- For automatic display option discovery, update both the server and the [Home Assistant integration](https://github.com/arthursoares/roon-now-playing-hass/releases/tag/v1.1.0) once. Restart Home Assistant after updating the integration via HACS.
+
 ## [1.12.0] - 2026-12-06
 
 ### Added

@@ -22,6 +22,15 @@ export function createAdminRouter(wsManager: WebSocketManager): Router {
     res.json({ zones });
   });
 
+  router.get('/display-options', (_req, res) => {
+    res.json({
+      layouts: LAYOUTS,
+      fonts: FONTS,
+      backgrounds: BACKGROUNDS,
+      scenes: VISUALIZER_SCENES,
+    });
+  });
+
   // Set client friendly name
   router.post('/clients/:clientId/name', (req, res) => {
     const { clientId } = req.params;

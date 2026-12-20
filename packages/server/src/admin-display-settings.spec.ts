@@ -6,6 +6,7 @@ import { createServer, type Server } from 'http';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { BACKGROUNDS, FONTS, LAYOUTS, VISUALIZER_SCENES } from '@roon-screen-cover/shared';
 import type { WebSocketManager } from './websocket.js';
 
 describe('admin display settings route', () => {
@@ -18,6 +19,18 @@ describe('admin display settings route', () => {
     vi.unstubAllEnvs();
     vi.resetModules();
     vi.restoreAllMocks();
+  });
+
+  it('advertises the shared display choices accepted by remote settings', async () => {
+    const baseUrl = await start(vi.fn());
+    const response = await fetch(`${baseUrl}/display-options`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      layouts: LAYOUTS,
+      fonts: FONTS,
+      backgrounds: BACKGROUNDS,
+      scenes: VISUALIZER_SCENES,
+    });
   });
 
   it('validates and broadcasts partial smart idle updates while preserving other values', async () => {
