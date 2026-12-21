@@ -69,11 +69,13 @@ describe('AlbumHistoryStore', () => {
     const original = playing('Album');
     original.track!.artwork_key = 'old-cover';
     store.record(original, 1);
-    const other = playing('Other');
+    const other = playing('Album');
+    other.track!.artist = 'Other artist';
     other.track!.artwork_key = 'new-cover';
     store.record(other, 2);
+    expect(store.get('living-room')).toHaveLength(2);
 
-    // Same album, refreshed cover that another entry already uses: collapse into one.
+    // Same album, refreshed cover that the same-titled entry already uses: collapse into one.
     const refreshed = playing('Album');
     refreshed.track!.artwork_key = 'new-cover';
     expect(store.record(refreshed, 3)).toBe(true);
@@ -94,11 +96,11 @@ describe('AlbumHistoryStore', () => {
       ({ id: 'stale', artist, album, artwork_key, last_played_at });
     fs.writeFileSync(file, JSON.stringify({
       // A has no key yet, B has K, and an older A also carries K.
-      newer: [entry('A', 'Album', null, 9), entry('B', 'Other', 'K', 8), entry('A', 'Album', 'K', 7)],
+      newer: [entry('A', 'Album', null, 9), entry('B', 'Album', 'K', 8), entry('A', 'Album', 'K', 7)],
       // The cover-sharing entry is already the most recent one.
-      older: [entry('B', 'Other', 'K', 9), entry('A', 'Album', null, 8), entry('A', 'Album', 'K', 7)],
+      older: [entry('B', 'Album', 'K', 9), entry('A', 'Album', null, 8), entry('A', 'Album', 'K', 7)],
       // Different covers for the same album keep the most recent entry's own key.
-      differing: [entry('A', 'Album', 'J', 9), entry('B', 'Other', 'K', 8), entry('A', 'Album', 'K', 7)],
+      differing: [entry('A', 'Album', 'J', 9), entry('B', 'Album', 'K', 8), entry('A', 'Album', 'K', 7)],
     }));
     const restored = new AlbumHistoryStore(file);
     const summary = (zone: string) => restored.get(zone).map((a) => [a.artist, a.artwork_key, a.last_played_at]);
@@ -151,8 +153,40 @@ describe('AlbumHistoryStore', () => {
     expect(albums.map((album) => [album.artist, album.album, album.artwork_key])).toEqual([
       ['Artist A', 'Compilation', 'other'],
       ['Artist B', 'Compilation', 'cover'],
+      // Same cover but a different title is a different album, so it is not folded away.
+      ['Artist C', 'Compilation Reissue', 'cover'],
       ['Solo', 'Record', null],
     ]);
+  });
+
+  it('keeps distinct album titles that share a generic artwork key, live and after restart', () => {
+    const store = new AlbumHistoryStore(file);
+    for (const [index, album] of ['One', 'Two', 'Three'].entries()) {
+      const update = playing(album);
+      update.track!.artist = `Artist ${index}`;
+      update.track!.artwork_key = 'generic-placeholder';
+      expect(store.record(update, index + 1)).toBe(true);
+    }
+    const titles = (history: AlbumHistoryStore) => history.get('living-room').map((a) => [a.album, a.artwork_key]);
+    const expected = [['Three', 'generic-placeholder'], ['Two', 'generic-placeholder'], ['One', 'generic-placeholder']];
+    expect(titles(store)).toEqual(expected);
+    expect(titles(new AlbumHistoryStore(file))).toEqual(expected);
+
+    // Replaying an existing title only reorders it; the others survive.
+    const again = playing(' TWO ');
+    again.track!.artist = 'Artist 1';
+    again.track!.artwork_key = 'generic-placeholder';
+    store.record(again, 4);
+    expect(new AlbumHistoryStore(file).get('living-room').map((a) => a.album)).toEqual(['TWO', 'Three', 'One']);
+  });
+
+  it('keeps distinct titles that share a generic key in files written before this rule', () => {
+    const entry = (artist: string, album: string, last_played_at: number) =>
+      ({ id: 'stale', artist, album, artwork_key: 'generic', last_played_at });
+    fs.writeFileSync(file, JSON.stringify({
+      room: [entry('A', 'One', 5), entry('B', 'Two', 4), entry('C', 'Two', 3), entry('A', 'One', 2)],
+    }));
+    expect(new AlbumHistoryStore(file).get('room').map((a) => [a.artist, a.album])).toEqual([['A', 'One'], ['B', 'Two']]);
   });
 
   it('does not duplicate an album or write on every track/seek update', () => {

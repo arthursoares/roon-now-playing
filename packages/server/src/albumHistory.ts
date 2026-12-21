@@ -27,8 +27,9 @@ export class AlbumHistoryStore {
     const incomingKey = typeof track.artwork_key === 'string' && track.artwork_key.trim() ? track.artwork_key : null;
     const history = this.albums.get(nowPlaying.zone_id) ?? [];
 
-    // One entry per album: the same artist+album, or the same cover (compilations vary the artist per track).
-    const matches = history.filter((entry) => entry.id === id || (incomingKey !== null && entry.artwork_key === incomingKey));
+    // One entry per album: the same artist+album, or the same cover with the same title (compilations vary the
+    // artist per track). A cover alone is not enough: generic placeholders are shared by unrelated albums.
+    const matches = history.filter((entry) => entry.id === id || sharesCover(entry, album, incomingKey));
     const primary = matches.find((entry) => entry.id === id) ?? matches[0];
     const artworkKey = incomingKey ?? matches.find((entry) => entry.artwork_key)?.artwork_key ?? null;
 
@@ -65,9 +66,9 @@ export class AlbumHistoryStore {
           const id = getAlbumId(artist, album);
           const entry = { ...stored, id, artist, album, artwork_key: stored.artwork_key?.trim() ? stored.artwork_key : null };
           // Older files may hold one album several times (e.g. a compilation per track artist).
-          // Entries are newest first, so the first one seen wins and each artwork key stays unique.
+          // Entries are newest first, so the first one seen wins for each title and cover.
           const sameId = history.find((kept) => kept.id === id);
-          const sameKey = entry.artwork_key ? history.find((kept) => kept.artwork_key === entry.artwork_key) : undefined;
+          const sameKey = history.find((kept) => sharesCover(kept, album, entry.artwork_key));
           if (!sameId && !sameKey) {
             history.push(entry);
             if (history.length === ALBUM_HISTORY_LIMIT) break;
@@ -100,6 +101,11 @@ export class AlbumHistoryStore {
       logger.warn(`Failed to save album history: ${error}`);
     }
   }
+}
+
+function sharesCover(entry: RecentAlbum, album: string, artworkKey: string | null): boolean {
+  return artworkKey !== null && entry.artwork_key === artworkKey &&
+    entry.album.trim().toLowerCase() === album.trim().toLowerCase();
 }
 
 function isRecentAlbum(value: unknown): value is RecentAlbum {

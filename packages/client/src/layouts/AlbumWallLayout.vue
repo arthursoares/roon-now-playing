@@ -72,6 +72,21 @@ const failedArtworkKeys = ref<ReadonlySet<string>>(new Set());
 // Hero URLs that failed since the live artwork last changed; each is tried once.
 const failedHeroUrls = ref<ReadonlySet<string>>(new Set());
 
+// Covers can fail transiently on always-on displays. One shared timer, started
+// by the first failure, forgets all failures a minute later so each broken
+// cover is retried at most once per window.
+const ARTWORK_RETRY_MS = 60_000;
+let artworkRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleArtworkRetry(): void {
+  if (artworkRetryTimer) return;
+  artworkRetryTimer = setTimeout(() => {
+    artworkRetryTimer = null;
+    failedArtworkKeys.value = new Set();
+    failedHeroUrls.value = new Set();
+  }, ARTWORK_RETRY_MS);
+}
+
 function recentArtworkUrl(album: RecentAlbum): string | null {
   return album.artwork_key ? `/api/artwork/${album.artwork_key}` : null;
 }
@@ -83,6 +98,7 @@ function hasArtwork(album: RecentAlbum): boolean {
 function markArtworkFailed(album: RecentAlbum): void {
   if (!album.artwork_key || failedArtworkKeys.value.has(album.artwork_key)) return;
   failedArtworkKeys.value = new Set(failedArtworkKeys.value).add(album.artwork_key);
+  scheduleArtworkRetry();
 }
 
 // Album Wall: the current album is the hero; earlier albums rotate through
@@ -104,6 +120,7 @@ function markHeroArtworkFailed(event: Event): void {
   const url = (event.target as HTMLImageElement | null)?.getAttribute('src');
   if (!url || failedHeroUrls.value.has(url)) return;
   failedHeroUrls.value = new Set(failedHeroUrls.value).add(url);
+  scheduleArtworkRetry();
   // Let the pool move on to the next cached cover for this album.
   for (const album of [currentAlbum.value, currentPoolAlbum.value]) {
     if (album && recentArtworkUrl(album) === url) markArtworkFailed(album);
@@ -302,6 +319,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearInterval(rotationTimer);
+  if (artworkRetryTimer) clearTimeout(artworkRetryTimer);
+  artworkRetryTimer = null;
   wallRotation.stop();
   galleryRotation.stop();
   galleryResizeObserver?.disconnect();

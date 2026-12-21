@@ -355,6 +355,69 @@ describe('AlbumWallLayout wall rotation', () => {
     app.unmount();
   });
 
+  it('retries failed covers about a minute later with one shared timer', async () => {
+    vi.useFakeTimers();
+    // Hold the rotation still so the same tiles can be compared across the minute.
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    });
+    const { host, app } = mountWall(cached);
+    const baselineTimers = vi.getTimerCount();
+    const firstCover = () => host.querySelectorAll<HTMLElement>('.album-card')[0];
+    const secondCover = () => host.querySelectorAll<HTMLElement>('.album-card')[1];
+    const firstSrc = firstCover().querySelector('img')?.getAttribute('src');
+
+    firstCover().querySelector('img')?.dispatchEvent(new Event('error'));
+    await nextTick();
+    secondCover().querySelector('img')?.dispatchEvent(new Event('error'));
+    await nextTick();
+    expect(firstCover().querySelector('img')).toBeNull();
+    expect(secondCover().querySelector('img')).toBeNull();
+    expect(vi.getTimerCount()).toBe(baselineTimers + 1);
+
+    vi.advanceTimersByTime(59_999);
+    await nextTick();
+    expect(firstCover().querySelector('img')).toBeNull();
+
+    vi.advanceTimersByTime(1);
+    await nextTick();
+    expect(firstCover().querySelector('img')?.getAttribute('src')).toBe(firstSrc);
+    expect(secondCover().querySelector('img')).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(baselineTimers);
+
+    // Still broken: it waits for the next retry window instead of looping.
+    firstCover().querySelector('img')?.dispatchEvent(new Event('error'));
+    await nextTick();
+    expect(firstCover().querySelector('img')).toBeNull();
+    expect(vi.getTimerCount()).toBe(baselineTimers + 1);
+
+    app.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('retries live hero artwork after the retry window', async () => {
+    vi.useFakeTimers();
+    const { host, app } = mountWall([{ ...history[0] }]);
+    const heroSrc = () => host.querySelector('.hero-artwork')?.getAttribute('src') ?? null;
+    const failHero = async () => {
+      host.querySelector('.hero-artwork')?.dispatchEvent(new Event('error'));
+      await nextTick();
+    };
+
+    await failHero();
+    expect(heroSrc()).toBe('/api/artwork/current-history-key');
+    await failHero();
+    expect(heroSrc()).toBeNull();
+
+    vi.advanceTimersByTime(60_000);
+    await nextTick();
+    expect(heroSrc()).toBe('/api/artwork/hero-key');
+
+    app.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('uses the cached cover for the hero when the live track has no artwork yet', () => {
     const { host, app } = mountWall(cached, null, { ...track, artwork_key: null });
 

@@ -182,8 +182,10 @@ Choose **VU** or **Spectrum** for a dedicated instrument with a now-playing stri
 Both layouts rotate covers and respect reduced motion on the web and Apple devices.
 The server records up to 120 distinct played albums per zone in
 `DATA_DIR/album-history.json`, even when no displays are connected. It does not
-scan the queue or library. Tracks with the same artist and album, or a shared
-artwork key, share one entry. Persist both `DATA_DIR` and `ARTWORK_CACHE_DIR`
+scan the queue or library. Tracks share an entry when the album title matches
+and they share either an artist or an artwork key. Different titles stay
+separate in history, but displays show each cover only once.
+Persist both `DATA_DIR` and `ARTWORK_CACHE_DIR`
 to retain the history and its cached artwork across restarts.
 The 120-album limit applies only to the list. The shared artwork cache is not
 automatically pruned.
