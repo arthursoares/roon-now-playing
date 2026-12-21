@@ -86,6 +86,33 @@ pnpm dev
 
 > **Tip:** If using Roon, authorize the extension in Roon Settings → Extensions. To run without Roon, set `ROON_ENABLED=false` in your environment.
 
+### Native iPad and Apple TV apps
+
+Open [apple/NowPlaying.xcodeproj](apple/NowPlaying.xcodeproj) in Xcode and choose
+`NowPlaying-iPad` (iPadOS 17+) or `NowPlaying-TV` (tvOS 17+). XcodeGen isn't
+required. For a physical device, select your signing team and a unique bundle ID.
+
+Allow local network access, choose a server under **Local Network**, then
+select a Roon or external zone. To advertise the server on the same LAN,
+set `MDNS_ENABLED=true` and restart the server. This uses `dns-sd` on macOS
+or `avahi-publish-service` on Linux with Avahi running. No audio helper is
+required. Set `MDNS_PORT` only if the advertised port differs from `PORT`.
+
+If multicast is blocked or you're using the standard Docker image, enter
+the URL of your **Roon Now Playing server** manually (for example,
+`http://192.168.1.50:3000`), not the address of your Roon Core.
+
+| Action | iPad | Apple TV remote |
+|---|---|---|
+| Cycle layouts | Tap | Select |
+| Open settings or change zones | Double-tap | Back |
+
+These controls are disabled when interactions are locked. Use `/admin` in a
+browser to manage displays. The native apps use system typography, simplified
+backgrounds and a single visualizer rather than the web client's scene library.
+
+Run the session tests on macOS with `swift test --package-path apple`.
+
 ### URL Parameters
 
 | Parameter | Values | Description |

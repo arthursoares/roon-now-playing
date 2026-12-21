@@ -197,15 +197,19 @@ async function main(): Promise<void> {
   }
 
   // Start HTTP server
-  let audioSignalMdns: AudioSignalMdnsAdvertisement | null = null;
+  let mdns: AudioSignalMdnsAdvertisement | null = null;
   server.listen(PORT, HOST, () => {
     const address = server.address();
     const port = address && typeof address === 'object' ? address.port : PORT;
     logger.info(`Server running at http://${HOST}:${port}`);
-    if (audioSignalRegistry && process.env.AUDIO_SIGNAL_MDNS === 'true') {
-      audioSignalMdns = startAudioSignalMdns({
+    const mdnsEnabled = process.env.MDNS_ENABLED === 'true';
+    const legacyMdnsEnabled = audioSignalRegistry !== null && process.env.AUDIO_SIGNAL_MDNS === 'true';
+    if (mdnsEnabled || legacyMdnsEnabled) {
+      const mdnsPort = mdnsEnabled ? process.env.MDNS_PORT : undefined;
+      mdns = startAudioSignalMdns({
         listeningPort: port,
-        advertisedPort: process.env.AUDIO_SIGNAL_MDNS_PORT,
+        advertisedPort: mdnsPort ?? (legacyMdnsEnabled ? process.env.AUDIO_SIGNAL_MDNS_PORT : undefined),
+        advertisedPortVariable: mdnsPort === undefined ? 'AUDIO_SIGNAL_MDNS_PORT' : 'MDNS_PORT',
         logger,
       });
     }
@@ -221,7 +225,7 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(`${signal} received, shutting down...`);
-    audioSignalMdns?.stop();
+    mdns?.stop();
     // Arm the deadline before awaiting any service. Keep existing serialized
     // persistence/disposal paths; shutdown does not introduce another writer.
     const deadline = setTimeout(() => {
