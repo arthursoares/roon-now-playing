@@ -53,8 +53,10 @@ final class Harness {
     var clock = Date(timeIntervalSince1970: 1_000)
     private(set) var session: Session!
 
-    init(defaults existing: UserDefaults? = nil) {
+    /// `seed` pre-populates storage, as if an earlier launch had saved it.
+    init(defaults existing: UserDefaults? = nil, seed: [String: Any] = [:]) {
         defaults = existing ?? UserDefaults(suiteName: suite)!
+        for (key, value) in seed { defaults.set(value, forKey: key) }
         session = makeSession()
     }
 
@@ -597,6 +599,223 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(h.session.position, 50)
     }
 
+    // MARK: Progress anchoring (mirrors useNowPlaying.ts)
+
+    /// Connected, zone z1 selected, playing "Song" at `seek`.
+    private func playingHarness(seek: Double = 10, duration: Double = 200) -> Harness {
+        let h = Harness()
+        h.connectOpen()
+        h.session.select(zoneID: "z1")
+        h.socket.receive(h.nowPlaying(seek: seek, duration: duration))
+        return h
+    }
+
+    private func advance(_ h: Harness, _ seconds: TimeInterval) {
+        h.clock = h.clock.addingTimeInterval(seconds)
+        h.session.tick()
+    }
+
+    private func progressTimers(_ h: Harness) -> Int { h.timers.filter { $0.kind == .progress }.count }
+
+    func testRepeatedIdenticalSeekDoesNotResetTheAnchor() {
+        let h = playingHarness(seek: 10)
+        advance(h, 3)
+        XCTAssertEqual(h.session.position, 13, accuracy: 0.001)
+
+        let timers = progressTimers(h)
+        h.socket.receive(["type": "seek", "zone_id": "z1", "seek_position": 10])
+        XCTAssertEqual(h.session.position, 13, accuracy: 0.001, "must not jump back to the stale server value")
+        advance(h, 1)
+        XCTAssertEqual(h.session.position, 14, accuracy: 0.001, "still counting from the original anchor")
+        XCTAssertEqual(progressTimers(h), timers, "no timer churn either")
+    }
+
+    func testSameTrackNowPlayingAtUnchangedPositionKeepsTheAnchorEvenWithNewArtwork() {
+        let h = playingHarness(seek: 10)
+        advance(h, 3)
+        h.socket.receive(h.nowPlaying(seek: 10, artwork: "art2"))
+        XCTAssertEqual(h.session.track?.artworkKey, "art2", "the metadata still updates")
+        XCTAssertEqual(h.session.position, 13, accuracy: 0.001)
+        advance(h, 2)
+        XCTAssertEqual(h.session.position, 15, accuracy: 0.001)
+        XCTAssertEqual(h.session.state, "playing")
+    }
+
+    func testSeeksToDifferentPositionsReanchorForwardAndBackward() {
+        let h = playingHarness(seek: 10)
+        advance(h, 3)
+        h.socket.receive(["type": "seek", "zone_id": "z1", "seek_position": 100])
+        XCTAssertEqual(h.session.position, 100)
+        advance(h, 2)
+        XCTAssertEqual(h.session.position, 102, accuracy: 0.001)
+
+        h.socket.receive(["type": "seek", "zone_id": "z1", "seek_position": 20])
+        XCTAssertEqual(h.session.position, 20)
+        advance(h, 1)
+        XCTAssertEqual(h.session.position, 21, accuracy: 0.001)
+
+        h.socket.receive(h.nowPlaying(seek: 150))
+        XCTAssertEqual(h.session.position, 150)
+        advance(h, 1)
+        XCTAssertEqual(h.session.position, 151, accuracy: 0.001)
+    }
+
+    func testTrackSwitchReanchorsEvenWhenTheServerPositionIsTheSame() {
+        for change in ["title", "artist", "album", "duration"] {
+            let h = playingHarness(seek: 0, duration: 200)
+            advance(h, 5)
+            XCTAssertEqual(h.session.position, 5, accuracy: 0.001, change)
+
+            var next = h.nowPlaying(seek: 0, duration: change == "duration" ? 300 : 200)
+            var track = next["track"] as! [String: Any]
+            if change == "title" { track["title"] = "Other" }
+            if change == "artist" { track["artist"] = "Other" }
+            if change == "album" { track["album"] = "Other" }
+            next["track"] = track
+            h.socket.receive(next)
+
+            XCTAssertEqual(h.session.position, 0, change)
+            advance(h, 2)
+            XCTAssertEqual(h.session.position, 2, accuracy: 0.001, change)
+        }
+    }
+
+    func testPauseAndResumeReanchorEvenAtTheSamePosition() {
+        let h = playingHarness(seek: 10)
+        advance(h, 3)
+        h.socket.receive(h.nowPlaying(state: "paused", seek: 10))
+        XCTAssertEqual(h.session.position, 10, "paused shows the server's position")
+        XCTAssertNil(h.pending(.progress))
+
+        h.clock = h.clock.addingTimeInterval(100) // paused for a long while
+        h.socket.receive(h.nowPlaying(state: "playing", seek: 10))
+        XCTAssertEqual(h.session.position, 10)
+        XCTAssertNotNil(h.pending(.progress))
+        advance(h, 2)
+        XCTAssertEqual(h.session.position, 12, accuracy: 0.001, "not 112")
+    }
+
+    func testFirstSnapshotAfterReconnectReanchorsEvenAtTheSamePosition() {
+        let h = playingHarness(seek: 10)
+        advance(h, 3)
+        h.socket.serverClose()
+        h.fire(.reconnect)
+        h.socket.open()
+        h.clock = h.clock.addingTimeInterval(50)
+        h.socket.receive(h.nowPlaying(seek: 10))
+        XCTAssertEqual(h.session.position, 10)
+        advance(h, 1)
+        XCTAssertEqual(h.session.position, 11, accuracy: 0.001)
+    }
+
+    func testSnapshotAfterResubscribingToAZoneReanchors() {
+        let h = Harness()
+        h.connectOpen()
+        h.socket.receive(h.zones([("z1", "Kitchen"), ("z2", "Office")]))
+        h.session.select(zoneID: "z1")
+        h.socket.receive(h.nowPlaying(seek: 10))
+        advance(h, 3)
+        h.socket.receive(h.zones([("z2", "Office")]))
+        h.socket.receive(h.zones([("z1", "Kitchen"), ("z2", "Office")]))
+        h.clock = h.clock.addingTimeInterval(20)
+        h.socket.receive(h.nowPlaying(seek: 10))
+        XCTAssertEqual(h.session.position, 10)
+        advance(h, 1)
+        XCTAssertEqual(h.session.position, 11, accuracy: 0.001)
+    }
+
+    func testPositionsAreClampedToTheTrackBounds() {
+        let h = playingHarness(seek: 10, duration: 200)
+        h.socket.receive(["type": "seek", "zone_id": "z1", "seek_position": 5000])
+        XCTAssertEqual(h.session.position, 200)
+        h.socket.receive(["type": "seek", "zone_id": "z1", "seek_position": -30])
+        XCTAssertEqual(h.session.position, 0)
+        h.socket.receive(h.nowPlaying(seek: 9999, duration: 200))
+        XCTAssertEqual(h.session.position, 200)
+        advance(h, 60)
+        XCTAssertEqual(h.session.position, 200, "never beyond the duration")
+    }
+
+    func testNonFiniteOrMalformedPositionsAreIgnoredSafely() {
+        let h = playingHarness(seek: 10)
+        advance(h, 3)
+        for raw in ["1e999", "-1e999", "\"12\"", "null", "true"] {
+            h.socket.onMessage?("{\"type\":\"seek\",\"zone_id\":\"z1\",\"seek_position\":\(raw)}")
+            XCTAssertTrue(h.session.position.isFinite, raw)
+            XCTAssertEqual(h.session.position, 13, accuracy: 0.001, raw)
+        }
+        // A track with a bogus duration is treated as having none rather than poisoning the clamp.
+        h.socket.onMessage?("{\"type\":\"now_playing\",\"zone_id\":\"z1\",\"state\":\"playing\",\"seek_position\":7,"
+            + "\"track\":{\"title\":\"T\",\"artist\":\"A\",\"album\":\"B\",\"duration_seconds\":-5,\"artwork_key\":null}}")
+        XCTAssertEqual(h.session.track?.duration, 0)
+        XCTAssertEqual(h.session.position, 7)
+        XCTAssertTrue(h.session.position.isFinite)
+    }
+
+    func testRepeatedIdenticalTrackRestartsFromZeroAfterReachingTheEnd() {
+        let h = playingHarness(seek: 0, duration: 200)
+        advance(h, 250)
+        XCTAssertEqual(h.session.position, 200, "interpolation stopped at the end")
+
+        // Repeat-one: same track, server position is zero again — the same value as its last report.
+        h.socket.receive(h.nowPlaying(seek: 0, duration: 200))
+        XCTAssertEqual(h.session.position, 0, "must restart, not stay pinned at the end")
+        XCTAssertEqual(h.session.state, "playing")
+        XCTAssertNotNil(h.pending(.progress))
+        advance(h, 2)
+        XCTAssertEqual(h.session.position, 2, accuracy: 0.001)
+
+        // The next repeat after another full play-through restarts again.
+        advance(h, 500)
+        XCTAssertEqual(h.session.position, 200)
+        h.socket.receive(h.nowPlaying(seek: 0, duration: 200))
+        XCTAssertEqual(h.session.position, 0)
+    }
+
+    func testEndOfTrackRestartBoundaryIsNarrow() {
+        // Mid-track duplicates are still suppressed.
+        let h = playingHarness(seek: 0, duration: 200)
+        advance(h, 50)
+        h.socket.receive(h.nowPlaying(seek: 0, duration: 200))
+        XCTAssertEqual(h.session.position, 50, accuracy: 0.001)
+
+        // At the end, a report that is itself at the end is not a restart.
+        advance(h, 500)
+        h.socket.receive(h.nowPlaying(seek: 200, duration: 200))
+        XCTAssertEqual(h.session.position, 200)
+        advance(h, 5)
+        XCTAssertEqual(h.session.position, 200)
+
+        // Paused at the end is not a restart either.
+        h.socket.receive(h.nowPlaying(state: "paused", seek: 200, duration: 200))
+        XCTAssertEqual(h.session.position, 200)
+        XCTAssertNil(h.pending(.progress))
+    }
+
+    func testTickDoesNotDropBelowTheCurrentPositionWhenTheClockRewindsBetweenTicks() {
+        let h = playingHarness(seek: 10)
+        advance(h, 3)
+        XCTAssertEqual(h.session.position, 13, accuracy: 0.001)
+
+        advance(h, -5) // wall clock stepped back past the anchor
+        XCTAssertEqual(h.session.position, 13, accuracy: 0.001, "no drop after positive elapsed")
+        advance(h, 4) // still behind where we already showed
+        XCTAssertEqual(h.session.position, 13, accuracy: 0.001)
+        advance(h, 3) // clock has caught up and moves on: 5s since the anchor
+        XCTAssertEqual(h.session.position, 15, accuracy: 0.001)
+    }
+
+    func testTickNeverMovesBackwardsOrBelowTheAnchorWhenTheClockJumpsBack() {
+        let h = playingHarness(seek: 10)
+        advance(h, -30)
+        XCTAssertEqual(h.session.position, 10, accuracy: 0.001)
+    }
+
+    func testProgressTimerStillTicksAtHalfASecond() {
+        let h = playingHarness()
+        XCTAssertEqual(h.pending(.progress)?.delay, 0.5)
+    }
+
     // MARK: Layout
 
     func testSetLayoutPersistsAndReportsMetadata() throws {
@@ -891,6 +1110,208 @@ final class SessionTests: XCTestCase {
         h.session.connect("other:3000")
         XCTAssertEqual(h.session.displaySettings, DisplaySettings())
         XCTAssertEqual(h.session.fontScale, 1.0)
+    }
+
+    // MARK: Visualizer scene and render scale
+
+    private static let sharedScenes = [
+        "echo-bloom", "kaleidoscope", "liquid", "horizon", "analog-vu", "halo",
+        "led-ladder", "aurora", "vfd", "vfd-amber", "terrain", "milkdrop",
+    ]
+
+    private func lastMetadata(_ h: Harness) throws -> [String: Any] {
+        try XCTUnwrap(h.socket.sent(type: "client_metadata").last)
+    }
+
+    func testKnownScenesMatchTheTwelveSharedIDs() {
+        XCTAssertEqual(Session.knownScenes, Self.sharedScenes)
+        XCTAssertEqual(Session.knownScenes.count, 12)
+        XCTAssertEqual(Session.defaultScene, "echo-bloom")
+        XCTAssertEqual(Session.knownRenderScales, [0.5, 0.75, 1])
+    }
+
+    func testSceneDefaultsAndIsReportedInMetadata() throws {
+        let h = Harness()
+        XCTAssertEqual(h.session.scene, "echo-bloom")
+        XCTAssertNil(h.session.visualizerRenderScale)
+        h.connectOpen()
+        let metadata = try lastMetadata(h)
+        XCTAssertEqual(metadata["scene"] as? String, "echo-bloom")
+        XCTAssertTrue(metadata["visualizerRenderScale"] is NSNull, "nil means the server/default scale")
+    }
+
+    func testEveryRemoteSceneIsAcceptedAndPersisted() {
+        let h = Harness()
+        h.connectOpen()
+        for scene in Self.sharedScenes {
+            h.socket.receive(["type": "remote_settings", "scene": scene])
+            XCTAssertEqual(h.session.scene, scene)
+            XCTAssertEqual(h.makeSession().scene, scene, scene)
+        }
+    }
+
+    func testRemoteRenderScalesAreAcceptedPersistedAndNullClearsThem() {
+        let h = Harness()
+        h.connectOpen()
+        for scale in [0.5, 0.75, 1.0] {
+            h.socket.receive(["type": "remote_settings", "visualizerRenderScale": scale])
+            XCTAssertEqual(h.session.visualizerRenderScale, scale)
+            XCTAssertEqual(h.makeSession().visualizerRenderScale, scale)
+        }
+        h.socket.receive(["type": "remote_settings", "visualizerRenderScale": NSNull()])
+        XCTAssertNil(h.session.visualizerRenderScale)
+        XCTAssertNil(h.makeSession().visualizerRenderScale)
+    }
+
+    func testRemoteSceneAndRenderScaleAreIgnoredWhenInvalid() {
+        let h = Harness()
+        h.connectOpen()
+        h.socket.receive(["type": "remote_settings", "scene": "terrain", "visualizerRenderScale": 0.75])
+        for bad: Any in ["nope", "", 3, NSNull()] {
+            h.socket.receive(["type": "remote_settings", "scene": bad])
+        }
+        for bad: Any in [0.6, 2, "0.5", true] {
+            h.socket.receive(["type": "remote_settings", "visualizerRenderScale": bad])
+        }
+        XCTAssertEqual(h.session.scene, "terrain")
+        XCTAssertEqual(h.session.visualizerRenderScale, 0.75)
+    }
+
+    func testPartialRemoteSettingsLeaveTheOtherVisualizerSettingUntouched() {
+        let h = Harness()
+        h.connectOpen()
+        h.socket.receive(["type": "remote_settings", "scene": "aurora", "visualizerRenderScale": 0.5])
+        h.socket.receive(["type": "remote_settings", "scene": "halo"])
+        XCTAssertEqual(h.session.scene, "halo")
+        XCTAssertEqual(h.session.visualizerRenderScale, 0.5)
+        h.socket.receive(["type": "remote_settings", "visualizerRenderScale": 1.0])
+        XCTAssertEqual(h.session.scene, "halo")
+        XCTAssertEqual(h.session.visualizerRenderScale, 1.0)
+        h.socket.receive(["type": "remote_settings", "layout": "cover"])
+        XCTAssertEqual(h.session.scene, "halo")
+        XCTAssertEqual(h.session.visualizerRenderScale, 1.0)
+    }
+
+    func testFullServerReplayWinsOverLocalVisualizerChoicesAndSurvivesReconnect() throws {
+        let h = Harness(seed: ["NowPlaying.scene": "kaleidoscope", "NowPlaying.visualizerRenderScale": 0.5])
+        h.connectOpen()
+        // The first metadata still tells the server what we have; it decides which wins.
+        XCTAssertEqual(try lastMetadata(h)["scene"] as? String, "kaleidoscope")
+        XCTAssertEqual(try lastMetadata(h)["visualizerRenderScale"] as? Double, 0.5)
+
+        h.socket.receive(["type": "remote_settings", "layout": "visualizer", "background": "blur-heavy",
+                          "scene": "milkdrop", "visualizerRenderScale": 0.75,
+                          "lockInteractions": true, "zoneId": "z1", "zoneName": "Kitchen"])
+        XCTAssertEqual(h.session.scene, "milkdrop")
+        XCTAssertEqual(h.session.visualizerRenderScale, 0.75)
+        XCTAssertEqual(h.session.layout, "visualizer")
+
+        // Only the layout's audio-signal need is reported back (once); scene is not echoed as a change.
+        let reports = h.socket.sent(type: "client_metadata")
+        XCTAssertEqual(reports.count, 2)
+        XCTAssertEqual(reports.last?["scene"] as? String, "milkdrop")
+        XCTAssertEqual(reports.last?["visualizerRenderScale"] as? Double, 0.75)
+        XCTAssertEqual(reports.last?["audioSignal"] as? Bool, true)
+
+        // Reconnect: the saved (server-chosen) values go out, and an identical replay changes nothing.
+        h.socket.serverClose()
+        h.fire(.reconnect)
+        h.socket.open()
+        let reopened = try lastMetadata(h)
+        XCTAssertEqual(reopened["scene"] as? String, "milkdrop")
+        XCTAssertEqual(reopened["visualizerRenderScale"] as? Double, 0.75)
+        let sent = h.socket.sent.count
+        h.socket.receive(["type": "remote_settings", "layout": "visualizer", "scene": "milkdrop",
+                          "visualizerRenderScale": 0.75])
+        XCTAssertEqual(h.socket.sent.count, sent)
+
+        let relaunched = h.makeSession()
+        XCTAssertEqual(relaunched.scene, "milkdrop")
+        XCTAssertEqual(relaunched.visualizerRenderScale, 0.75)
+    }
+
+    func testSceneOnlyRemoteChangeSendsNothing() {
+        let h = Harness()
+        h.connectOpen()
+        let sent = h.socket.sent.count
+        h.socket.receive(["type": "remote_settings", "scene": "vfd", "visualizerRenderScale": 1.0])
+        XCTAssertEqual(h.socket.sent.count, sent)
+    }
+
+    func testPersistedInvalidSceneFallsBackToDefault() {
+        let h = Harness()
+        h.defaults.set("not-a-scene", forKey: "NowPlaying.scene")
+        h.defaults.set(0.6, forKey: "NowPlaying.visualizerRenderScale")
+        let s = h.makeSession()
+        XCTAssertEqual(s.scene, "echo-bloom")
+        XCTAssertNil(s.visualizerRenderScale)
+    }
+
+    func testClientResetRestoresVisualizerDefaults() {
+        let h = Harness()
+        h.connectOpen()
+        h.socket.receive(["type": "remote_settings", "scene": "terrain", "visualizerRenderScale": 0.5])
+        h.socket.receive(["type": "client_reset"])
+        XCTAssertEqual(h.session.scene, "echo-bloom")
+        XCTAssertNil(h.session.visualizerRenderScale)
+        let relaunched = h.makeSession()
+        XCTAssertEqual(relaunched.scene, "echo-bloom")
+        XCTAssertNil(relaunched.visualizerRenderScale)
+        h.socket.open()
+        XCTAssertEqual(h.socket.sent(type: "client_metadata").first?["scene"] as? String, "echo-bloom")
+    }
+
+    func testSwitchingServerRestoresVisualizerDefaults() {
+        let h = Harness()
+        h.connectOpen("a.local:3000")
+        h.socket.receive(["type": "remote_settings", "scene": "terrain", "visualizerRenderScale": 0.5])
+        h.session.connect("a.local:3000")
+        XCTAssertEqual(h.session.scene, "terrain", "same server keeps it")
+
+        h.session.connect("b.local:3000")
+        XCTAssertEqual(h.session.scene, "echo-bloom")
+        XCTAssertNil(h.session.visualizerRenderScale)
+        XCTAssertEqual(h.makeSession().scene, "echo-bloom")
+        XCTAssertNil(h.makeSession().visualizerRenderScale)
+        h.socket.open()
+        let metadata = h.socket.sent(type: "client_metadata").first
+        XCTAssertEqual(metadata?["scene"] as? String, "echo-bloom")
+        XCTAssertTrue(metadata?["visualizerRenderScale"] is NSNull)
+    }
+
+    func testFirstConnectKeepsVisualizerChoicesMadeBeforeConnecting() {
+        let h = Harness(seed: ["NowPlaying.scene": "horizon", "NowPlaying.visualizerRenderScale": 1.0])
+        h.session.connect("a.local:3000")
+        XCTAssertEqual(h.session.scene, "horizon")
+        XCTAssertEqual(h.session.visualizerRenderScale, 1.0)
+    }
+
+    // MARK: Signal sample rate
+
+    func testSignalCarriesSampleRateFromTheFrame() throws {
+        let h = Harness()
+        h.connectOpen()
+        h.session.select(zoneID: "z1")
+        h.session.setLayout("vu")
+        h.socket.receive(h.nowPlaying())
+        h.socket.receive(signalMessage()) // sample_rate 96000
+        XCTAssertEqual(h.session.signal?.sampleRate, 96000)
+
+        func frame(_ rate: Any?) -> [String: Any] {
+            var signal: [String: Any] = ["format": "S32_LE", "peak_dbfs": [-1.0, -2.0], "rms_dbfs": [-9.0, -10.0]]
+            if let rate { signal["sample_rate"] = rate }
+            return ["type": "audio_signal", "zone_id": "z1", "signal": signal]
+        }
+        h.socket.receive(frame(44100.0))
+        XCTAssertEqual(h.session.signal?.sampleRate, 44100)
+        h.socket.receive(frame(nil))
+        XCTAssertNotNil(h.session.signal)
+        XCTAssertNil(h.session.signal?.sampleRate)
+        for bad: Any in ["96000", -1, 0, NSNull(), true] {
+            h.socket.receive(frame(bad))
+            XCTAssertNil(h.session.signal?.sampleRate, "\(bad)")
+        }
+        XCTAssertEqual(Signal(peaks: [], rms: [], bands: []).sampleRate, nil, "defaults to nil")
     }
 
     func testEmptyEnabledLayoutsMeansDefaultCycle() {

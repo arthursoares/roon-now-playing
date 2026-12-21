@@ -73,6 +73,10 @@ private struct DisplayRoot: View {
                 }
             } else if mode == "black" {
                 Color.black
+            } else if layout == "visualizer" {
+                VisualizerView(session: session)
+                    .id(session.zoneID)
+                    .ignoresSafeArea()
             } else if layout.hasPrefix("facts-") || Session.signalLayouts.contains(layout) {
                 ExtraPlayback(session: session, layoutOverride: layout)
             } else {
