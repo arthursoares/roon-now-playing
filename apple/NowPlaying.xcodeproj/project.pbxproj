@@ -7,36 +7,63 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		04704292A01B7C72ABD3BB9F /* VisualizerArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E4B682985201ADA0259820 /* VisualizerArtwork.swift */; };
+		09FD2BE4110250D91AD144A4 /* VisualizerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3AE2E668BBAD90285E2418 /* VisualizerView.swift */; };
+		0D57AE890667F50A0A199FCA /* PresetCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A00B10B6CEE68F3C4BA0BF2 /* PresetCycle.swift */; };
 		1D0DE5543EE2936D15A4CE0F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9B976F3D69771078CDD9475A /* PrivacyInfo.xcprivacy */; };
+		1EC38110C445379CCEF2656F /* InstrumentScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB4387BB62483B311718E1FE /* InstrumentScenes.swift */; };
 		1EEC40C8929508837735F9D1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9B976F3D69771078CDD9475A /* PrivacyInfo.xcprivacy */; };
 		2F347EBCA312BCFA4641FD35 /* TVAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0BB9DB15A96B166384482EFA /* TVAssets.xcassets */; };
+		3BC26B04E404DDA21602244D /* VisualizerArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E4B682985201ADA0259820 /* VisualizerArtwork.swift */; };
+		3FA5997637CD3719B0FFE5C2 /* VisualizerLevels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74CC53B2801F2C2FB73FD826 /* VisualizerLevels.swift */; };
 		430D10486EE7A72FA58CF8EA /* NightSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB149BEB468D61D2FAF4C20 /* NightSchedule.swift */; };
 		4323266BBD405C407C84A894 /* PadAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1B9E789F1A12E650C2BF8582 /* PadAssets.xcassets */; };
 		5A67D7A4FC18765CBD081330 /* ServerDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 162388CEDC7EC6C6989D53C9 /* ServerDiscovery.swift */; };
+		608FA06488E1D8F57E633378 /* PresetField.metal in Sources */ = {isa = PBXBuildFile; fileRef = 3ADDB53558C3CECD78BD40AD /* PresetField.metal */; };
 		7B5F8D676EC60B527CAF1388 /* PlaybackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0F5B1BFA14E7A98F3EE1762 /* PlaybackView.swift */; };
+		831C2A6BB4567E9A0E49B65E /* CoverScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E56C1A41428CF3BC69E1309C /* CoverScenes.swift */; };
 		8B8CDF24068E5DD985982E1E /* NightSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB149BEB468D61D2FAF4C20 /* NightSchedule.swift */; };
 		91D32A135631B583D8E2E5DE /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = C626D2DA31E81F946B5A3243 /* Session.swift */; };
 		962F1BC363AE092EE0FB69C4 /* ServerDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 162388CEDC7EC6C6989D53C9 /* ServerDiscovery.swift */; };
+		9E1841B6683F83C7E44426FA /* PresetField.metal in Sources */ = {isa = PBXBuildFile; fileRef = 3ADDB53558C3CECD78BD40AD /* PresetField.metal */; };
 		9EE1CE192A4D82F8F7834B2A /* PlaybackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0F5B1BFA14E7A98F3EE1762 /* PlaybackView.swift */; };
 		A2838729B863D8CACF392993 /* DisplayApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30D4080D4842C37A3FC4720 /* DisplayApp.swift */; };
 		AD336C88720D4522B3B87AE3 /* DisplayApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30D4080D4842C37A3FC4720 /* DisplayApp.swift */; };
 		B899194347B0B19D9F6E8ED7 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = C626D2DA31E81F946B5A3243 /* Session.swift */; };
+		B93AE57AD24538D28125F3C6 /* FactRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 072FD4BBEA7927DAEA74D23B /* FactRotation.swift */; };
 		BB8EAA790B161113D9F81C7D /* ExtraPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47EB1E6E1E4EB32A387EEE8D /* ExtraPlayback.swift */; };
+		C0CD127F6FABC207A25E6D64 /* FactRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 072FD4BBEA7927DAEA74D23B /* FactRotation.swift */; };
+		CBEEF793A7C16DD4ED61A7BE /* PresetCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A00B10B6CEE68F3C4BA0BF2 /* PresetCycle.swift */; };
+		D8872F8152138FCD983BD06F /* InstrumentScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB4387BB62483B311718E1FE /* InstrumentScenes.swift */; };
+		DCB282A33BF86E196881531F /* CoverEffects.metal in Sources */ = {isa = PBXBuildFile; fileRef = 05C0D9E35FEB74F975DD0E17 /* CoverEffects.metal */; };
 		E1F8048DFC87C86463CF7D55 /* ExtraPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47EB1E6E1E4EB32A387EEE8D /* ExtraPlayback.swift */; };
+		EEC8BF04EECF7D6821AC861C /* VisualizerLevels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74CC53B2801F2C2FB73FD826 /* VisualizerLevels.swift */; };
+		F6D189CA2866CA2CC7CB4576 /* CoverEffects.metal in Sources */ = {isa = PBXBuildFile; fileRef = 05C0D9E35FEB74F975DD0E17 /* CoverEffects.metal */; };
+		F81ED4E0B39DAF3EFAB66143 /* VisualizerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3AE2E668BBAD90285E2418 /* VisualizerView.swift */; };
+		F961A08B7FD48D7A13E29B33 /* CoverScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E56C1A41428CF3BC69E1309C /* CoverScenes.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		05C0D9E35FEB74F975DD0E17 /* CoverEffects.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = CoverEffects.metal; sourceTree = "<group>"; };
+		072FD4BBEA7927DAEA74D23B /* FactRotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactRotation.swift; sourceTree = "<group>"; };
 		0BB9DB15A96B166384482EFA /* TVAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = TVAssets.xcassets; sourceTree = "<group>"; };
 		10FA7A2F79C2CA9AE13C2EB9 /* NowPlaying-TV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "NowPlaying-TV.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		162388CEDC7EC6C6989D53C9 /* ServerDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerDiscovery.swift; sourceTree = "<group>"; };
 		1AB149BEB468D61D2FAF4C20 /* NightSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightSchedule.swift; sourceTree = "<group>"; };
 		1B9E789F1A12E650C2BF8582 /* PadAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = PadAssets.xcassets; sourceTree = "<group>"; };
+		3ADDB53558C3CECD78BD40AD /* PresetField.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = PresetField.metal; sourceTree = "<group>"; };
 		47EB1E6E1E4EB32A387EEE8D /* ExtraPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtraPlayback.swift; sourceTree = "<group>"; };
+		5B3AE2E668BBAD90285E2418 /* VisualizerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualizerView.swift; sourceTree = "<group>"; };
+		74CC53B2801F2C2FB73FD826 /* VisualizerLevels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualizerLevels.swift; sourceTree = "<group>"; };
+		7A00B10B6CEE68F3C4BA0BF2 /* PresetCycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetCycle.swift; sourceTree = "<group>"; };
 		9B976F3D69771078CDD9475A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C626D2DA31E81F946B5A3243 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		CB4387BB62483B311718E1FE /* InstrumentScenes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstrumentScenes.swift; sourceTree = "<group>"; };
 		CF874AAABFCCC90DBC2C14DB /* NowPlaying-iPad.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "NowPlaying-iPad.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		D0F5B1BFA14E7A98F3EE1762 /* PlaybackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackView.swift; sourceTree = "<group>"; };
 		E30D4080D4842C37A3FC4720 /* DisplayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayApp.swift; sourceTree = "<group>"; };
+		E56C1A41428CF3BC69E1309C /* CoverScenes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverScenes.swift; sourceTree = "<group>"; };
+		F9E4B682985201ADA0259820 /* VisualizerArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualizerArtwork.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -52,7 +79,13 @@
 		2D3B85C1B0312434ECD78F03 /* Extras */ = {
 			isa = PBXGroup;
 			children = (
+				05C0D9E35FEB74F975DD0E17 /* CoverEffects.metal */,
+				E56C1A41428CF3BC69E1309C /* CoverScenes.swift */,
 				47EB1E6E1E4EB32A387EEE8D /* ExtraPlayback.swift */,
+				CB4387BB62483B311718E1FE /* InstrumentScenes.swift */,
+				3ADDB53558C3CECD78BD40AD /* PresetField.metal */,
+				F9E4B682985201ADA0259820 /* VisualizerArtwork.swift */,
+				5B3AE2E668BBAD90285E2418 /* VisualizerView.swift */,
 			);
 			path = Extras;
 			sourceTree = "<group>";
@@ -72,10 +105,13 @@
 			isa = PBXGroup;
 			children = (
 				E30D4080D4842C37A3FC4720 /* DisplayApp.swift */,
+				072FD4BBEA7927DAEA74D23B /* FactRotation.swift */,
 				1AB149BEB468D61D2FAF4C20 /* NightSchedule.swift */,
 				D0F5B1BFA14E7A98F3EE1762 /* PlaybackView.swift */,
+				7A00B10B6CEE68F3C4BA0BF2 /* PresetCycle.swift */,
 				162388CEDC7EC6C6989D53C9 /* ServerDiscovery.swift */,
 				C626D2DA31E81F946B5A3243 /* Session.swift */,
+				74CC53B2801F2C2FB73FD826 /* VisualizerLevels.swift */,
 				2D3B85C1B0312434ECD78F03 /* Extras */,
 			);
 			path = Sources;
@@ -183,12 +219,21 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F6D189CA2866CA2CC7CB4576 /* CoverEffects.metal in Sources */,
+				831C2A6BB4567E9A0E49B65E /* CoverScenes.swift in Sources */,
 				A2838729B863D8CACF392993 /* DisplayApp.swift in Sources */,
 				BB8EAA790B161113D9F81C7D /* ExtraPlayback.swift in Sources */,
+				B93AE57AD24538D28125F3C6 /* FactRotation.swift in Sources */,
+				D8872F8152138FCD983BD06F /* InstrumentScenes.swift in Sources */,
 				8B8CDF24068E5DD985982E1E /* NightSchedule.swift in Sources */,
 				9EE1CE192A4D82F8F7834B2A /* PlaybackView.swift in Sources */,
+				0D57AE890667F50A0A199FCA /* PresetCycle.swift in Sources */,
+				9E1841B6683F83C7E44426FA /* PresetField.metal in Sources */,
 				5A67D7A4FC18765CBD081330 /* ServerDiscovery.swift in Sources */,
 				B899194347B0B19D9F6E8ED7 /* Session.swift in Sources */,
+				3BC26B04E404DDA21602244D /* VisualizerArtwork.swift in Sources */,
+				EEC8BF04EECF7D6821AC861C /* VisualizerLevels.swift in Sources */,
+				F81ED4E0B39DAF3EFAB66143 /* VisualizerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -196,12 +241,21 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DCB282A33BF86E196881531F /* CoverEffects.metal in Sources */,
+				F961A08B7FD48D7A13E29B33 /* CoverScenes.swift in Sources */,
 				AD336C88720D4522B3B87AE3 /* DisplayApp.swift in Sources */,
 				E1F8048DFC87C86463CF7D55 /* ExtraPlayback.swift in Sources */,
+				C0CD127F6FABC207A25E6D64 /* FactRotation.swift in Sources */,
+				1EC38110C445379CCEF2656F /* InstrumentScenes.swift in Sources */,
 				430D10486EE7A72FA58CF8EA /* NightSchedule.swift in Sources */,
 				7B5F8D676EC60B527CAF1388 /* PlaybackView.swift in Sources */,
+				CBEEF793A7C16DD4ED61A7BE /* PresetCycle.swift in Sources */,
+				608FA06488E1D8F57E633378 /* PresetField.metal in Sources */,
 				962F1BC363AE092EE0FB69C4 /* ServerDiscovery.swift in Sources */,
 				91D32A135631B583D8E2E5DE /* Session.swift in Sources */,
+				04704292A01B7C72ABD3BB9F /* VisualizerArtwork.swift in Sources */,
+				3FA5997637CD3719B0FFE5C2 /* VisualizerLevels.swift in Sources */,
+				09FD2BE4110250D91AD144A4 /* VisualizerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -258,7 +312,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -341,7 +395,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

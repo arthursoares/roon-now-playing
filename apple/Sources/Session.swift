@@ -42,6 +42,8 @@ struct Signal: Equatable {
     var peaks: [Double]
     var rms: [Double]
     var bands: [Double]
+    /// Sample rate in Hz as reported by the frame, if it carried a valid one.
+    var sampleRate: Int? = nil
 }
 
 /// Server-wide display settings (`display_settings_update`). Defaults match
@@ -202,6 +204,10 @@ final class Session: ObservableObject {
     // Display configuration (server-authoritative, replayed on connect)
     @Published private(set) var layout: String = "detailed"
     @Published var background: String = "black"
+    /// Visualizer scene id, one of `knownScenes`. Server-authoritative, like `layout`.
+    @Published private(set) var scene: String = Session.defaultScene
+    /// Visualizer render scale (0.5, 0.75 or 1); nil lets the visualizer pick its own.
+    @Published private(set) var visualizerRenderScale: Double?
     @Published private(set) var locked = false
     @Published private(set) var enabledLayouts: [String]?
     /// Effective font scale: this display's override, else the global setting.
@@ -221,6 +227,13 @@ final class Session: ObservableObject {
         "gradient-radial-corner", "gradient-mesh", "blur-subtle", "blur-heavy", "duotone", "posterized",
         "gradient-noise", "blur-grain",
     ]
+    // Mirrors `VISUALIZER_SCENES` and `VISUALIZER_RENDER_SCALES` in packages/shared.
+    static let knownScenes: [String] = [
+        "echo-bloom", "kaleidoscope", "liquid", "horizon", "analog-vu", "halo",
+        "led-ladder", "aurora", "vfd", "vfd-amber", "terrain", "milkdrop",
+    ]
+    static let defaultScene = "echo-bloom"
+    static let knownRenderScales: [Double] = [0.5, 0.75, 1]
     static let defaultPort = 3000
     static let reconnectDelays: [TimeInterval] = [1, 2, 4, 8, 16, 30]
     static let signalLifetime: TimeInterval = 1
@@ -235,8 +248,10 @@ final class Session: ObservableObject {
         static let background = "NowPlaying.background"
         static let locked = "NowPlaying.locked"
         static let enabledLayouts = "NowPlaying.enabledLayouts"
+        static let scene = "NowPlaying.scene"
+        static let renderScale = "NowPlaying.visualizerRenderScale"
         /// Everything the server decides about a display; the device id is deliberately absent.
-        static let preferences = [zoneID, zoneName, layout, background, locked, enabledLayouts]
+        static let preferences = [zoneID, zoneName, layout, background, locked, enabledLayouts, scene, renderScale]
     }
 
     private let defaults: UserDefaults
@@ -257,6 +272,8 @@ final class Session: ObservableObject {
     private var metadataSerial = 0
     private var cancels: [SessionTimer: () -> Void] = [:]
     private var progressAnchor: (position: Double, at: Date)?
+    /// The last position the server reported; nil until the first report on this connection/zone.
+    private var lastServerPosition: Double?
     private var fontScaleOverride: Double?
     private var artworkScaleOverride: Double?
 
@@ -281,6 +298,11 @@ final class Session: ObservableObject {
         zoneID = defaults.string(forKey: Key.zoneID)
         if let saved = defaults.string(forKey: Key.layout), Self.knownLayouts.contains(saved) { layout = saved }
         if let saved = defaults.string(forKey: Key.background), Self.knownBackgrounds.contains(saved) { background = saved }
+        if let saved = defaults.string(forKey: Key.scene), Self.knownScenes.contains(saved) { scene = saved }
+        if defaults.object(forKey: Key.renderScale) != nil,
+           Self.knownRenderScales.contains(defaults.double(forKey: Key.renderScale)) {
+            visualizerRenderScale = defaults.double(forKey: Key.renderScale)
+        }
         locked = defaults.bool(forKey: Key.locked)
         enabledLayouts = Self.normalizedLayouts(defaults.stringArray(forKey: Key.enabledLayouts))
     }
@@ -380,6 +402,7 @@ final class Session: ObservableObject {
         sendMetadata()
     }
 
+
     // MARK: Connection lifecycle
 
     private func openSocket() {
@@ -406,6 +429,7 @@ final class Session: ObservableObject {
         opened = false
         subscribedZone = nil
         zoneVanished = false
+        lastServerPosition = nil // the first snapshot of the next connection re-anchors
         connected = false
         queue = []
         clearSignal()
@@ -437,6 +461,7 @@ final class Session: ObservableObject {
         opened = false
         subscribedZone = nil
         zoneVanished = false
+        lastServerPosition = nil // the first snapshot of the next connection re-anchors
         connected = false
         queue = []
         clearSignal()
@@ -471,6 +496,8 @@ final class Session: ObservableObject {
             "layout": layout,
             "font": "system",
             "background": background,
+            "scene": scene,
+            "visualizerRenderScale": visualizerRenderScale ?? NSNull(),
             "zoneId": zoneID ?? NSNull(),
             "zoneName": zoneName,
             "userAgent": Self.userAgent,
@@ -563,15 +590,27 @@ final class Session: ObservableObject {
     private func handleNowPlaying(_ object: [String: Any]) {
         guard object["zone_id"] as? String == zoneID, zoneID != nil else { return }
         let newState = object["state"] as? String ?? "stopped"
-        track = (object["track"] as? [String: Any]).map(Self.parseTrack)
+        let newTrack = (object["track"] as? [String: Any]).map(Self.parseTrack)
+        let trackChanged = !Self.sameTrack(track, newTrack)
+        let stateChanged = newState != state
+        track = newTrack // artwork and other metadata always update
         state = newState
-        setPosition(Self.number(object["seek_position"]) ?? 0)
+        // A new track with no usable position starts from zero.
+        let reported = Self.number(object["seek_position"]) ?? (trackChanged ? 0 : nil)
+        // Repeating the same track looks identical on the wire (zero again). If we have
+        // already played to the end, that report is a restart, not a duplicate.
+        var restarted = false
+        if newState == "playing", let duration = newTrack?.duration, duration > 0, position >= duration,
+           let target = reported.flatMap(clampPosition), target < duration {
+            restarted = true
+        }
+        applyServerPosition(reported, reanchor: trackChanged || stateChanged || restarted)
         if newState != "playing" { clearSignal() }
     }
 
     private func handleSeek(_ object: [String: Any]) {
         guard object["zone_id"] as? String == zoneID, zoneID != nil else { return }
-        setPosition(Self.number(object["seek_position"]) ?? position)
+        applyServerPosition(Self.number(object["seek_position"]), reanchor: false)
     }
 
     private func handleQueue(_ object: [String: Any]) {
@@ -598,7 +637,10 @@ final class Session: ObservableObject {
               state == "playing", let frame = object["signal"] as? [String: Any] else { return }
         signal = Signal(peaks: Self.numbers(frame["peak_dbfs"]),
                         rms: Self.numbers(frame["rms_dbfs"]),
-                        bands: Self.numbers(frame["spectrum_dbfs"]))
+                        bands: Self.numbers(frame["spectrum_dbfs"]),
+                        sampleRate: Self.number(frame["sample_rate"]).flatMap { rate in
+                            rate.isFinite && rate >= 1 && rate < Double(Int.max) ? Int(rate.rounded()) : nil
+                        })
         // Meter frames stop when playback stops; don't leave the last one on screen.
         arm(.signalExpiry, after: Self.signalLifetime) { [weak self] in self?.signal = nil }
     }
@@ -614,6 +656,12 @@ final class Session: ObservableObject {
         if let name = object["background"] as? String, Self.knownBackgrounds.contains(name) {
             background = name
             defaults.set(name, forKey: Key.background)
+        }
+        // Absent keys leave a setting alone; an explicit null clears the render scale.
+        if let id = object["scene"] as? String, Self.knownScenes.contains(id) { applyScene(id) }
+        if let raw = object["visualizerRenderScale"] {
+            if raw is NSNull { applyRenderScale(nil) }
+            else if let scale = Self.number(raw), Self.knownRenderScales.contains(scale) { applyRenderScale(scale) }
         }
         if object.keys.contains("fontScaleOverride") { fontScaleOverride = Self.number(object["fontScaleOverride"]) }
         if object.keys.contains("artworkScaleOverride") { artworkScaleOverride = Self.number(object["artworkScaleOverride"]) }
@@ -659,6 +707,17 @@ final class Session: ObservableObject {
 
     private var wantsAudioSignal: Bool { Self.signalLayouts.contains(layout) }
 
+    private func applyScene(_ id: String) {
+        scene = id
+        defaults.set(id, forKey: Key.scene)
+    }
+
+    private func applyRenderScale(_ scale: Double?) {
+        visualizerRenderScale = scale
+        if let scale { defaults.set(scale, forKey: Key.renderScale) }
+        else { defaults.removeObject(forKey: Key.renderScale) }
+    }
+
     private func applyLayout(_ name: String) {
         layout = name
         defaults.set(name, forKey: Key.layout)
@@ -670,6 +729,8 @@ final class Session: ObservableObject {
         for key in Key.preferences { defaults.removeObject(forKey: key) }
         layout = "detailed"
         background = "black"
+        scene = Self.defaultScene
+        visualizerRenderScale = nil
         locked = false
         enabledLayouts = nil
         zoneID = nil
@@ -698,6 +759,7 @@ final class Session: ObservableObject {
         state = "stopped"
         position = 0
         progressAnchor = nil
+        lastServerPosition = nil
         queue = []
         albums = []
         clearSignal()
@@ -728,13 +790,39 @@ final class Session: ObservableObject {
 
     // MARK: Progress
 
-    private func setPosition(_ value: Double) {
-        position = value
-        progressAnchor = (value, now())
+    /// Same rule as `useNowPlaying.ts`: a repeated report of the position we already hold
+    /// (a duplicate seek, or a same-track update that only changes artwork) must not restart
+    /// interpolation, or the bar would snap back to a stale value. Re-anchor when the position
+    /// differs, or when `reanchor` says the context changed (track switch, pause/resume).
+    private func applyServerPosition(_ reported: Double?, reanchor: Bool) {
+        let clamped = reported.flatMap(clampPosition)
+        if let target = clamped ?? (reanchor ? clampPosition(position) : nil),
+           reanchor || target != lastServerPosition || progressAnchor == nil {
+            lastServerPosition = target
+            position = target
+            progressAnchor = (target, now())
+        }
         if state == "playing", (track?.duration ?? 0) > 0 {
             if cancels[.progress] == nil { armProgress() }
         } else {
             cancel(.progress)
+        }
+    }
+
+    /// Finite, non-negative, and no further than the current track's end. `nil` for NaN/∞.
+    private func clampPosition(_ value: Double) -> Double? {
+        guard value.isFinite else { return nil }
+        let floor = max(0, value)
+        guard let duration = track?.duration, duration > 0 else { return floor }
+        return min(floor, duration)
+    }
+
+    private static func sameTrack(_ a: Track?, _ b: Track?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (a?, b?): return a.title == b.title && a.artist == b.artist
+            && a.album == b.album && a.duration == b.duration
+        default: return false
         }
     }
 
@@ -750,7 +838,11 @@ final class Session: ObservableObject {
     /// Advances `position` from the last server report; the server only sends seeks sporadically.
     func tick() {
         guard state == "playing", let anchor = progressAnchor, let duration = track?.duration, duration > 0 else { return }
-        position = min(anchor.position + now().timeIntervalSince(anchor.at), duration)
+        // Only ever advance: a wall-clock step back (after time had already elapsed) must
+        // not rewind the bar. Real rewinds arrive as seeks and re-anchor in applyServerPosition.
+        let elapsed = max(0, now().timeIntervalSince(anchor.at))
+        let value = min(max(anchor.position + elapsed, position), duration)
+        if value.isFinite, value > position { position = value }
     }
 
     // MARK: Timers
@@ -770,7 +862,7 @@ final class Session: ObservableObject {
         Track(title: entry["title"] as? String ?? "",
               artist: entry["artist"] as? String ?? "",
               album: entry["album"] as? String ?? "",
-              duration: number(entry["duration_seconds"]) ?? 0,
+              duration: number(entry["duration_seconds"]).flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 0,
               artworkKey: entry["artwork_key"] as? String)
     }
 

@@ -14,12 +14,13 @@ struct ExtraPlayback: View {
 
     private struct FactKey: Equatable {
         let url: URL
-        let zone, artwork: String?
+        let zone: String?
         let metadata: [String: String]
     }
 
     private struct Facts: Decodable { let facts: [String] }
-    @State private var page: (key: FactKey, text: String, index: Int, count: Int)?
+    @State private var page: (key: FactKey, rotation: FactRotation)?
+    @State private var interval = 25.0
 
     private var factKey: FactKey? {
         guard ["facts-columns", "facts-overlay", "facts-carousel"].contains(layout),
@@ -27,17 +28,25 @@ struct ExtraPlayback: View {
         let metadata = ["artist": track.artist, "album": track.album, "title": track.title]
         guard metadata.values.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         else { return nil }
-        return FactKey(url: url, zone: session.zoneID, artwork: track.artworkKey, metadata: metadata)
+        return FactKey(url: url, zone: session.zoneID, metadata: metadata)
     }
 
     var body: some View {
         let key = factKey
         ZStack {
-            if let track = session.track, let page, page.key == key {
+            if let track = session.track, let page, page.key == key, let text = page.rotation.current {
                 GeometryReader { proxy in
-                    facts(track, page.text, page.index, page.count, proxy.size)
+                    facts(track, text, page.rotation.index, page.rotation.items.count, proxy.size)
                 }
-            } else if let track = session.track, ["vu", "spectrum", "visualizer"].contains(layout) {
+                .task(id: session.state) {
+                    guard session.state == "playing", page.rotation.items.count > 1 else { return }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                        guard !Task.isCancelled, self.page?.key == key else { return }
+                        self.page?.rotation.advance(playing: session.state == "playing")
+                    }
+                }
+            } else if let track = session.track, ["vu", "spectrum"].contains(layout) {
                 GeometryReader { proxy in
                     let unit = min(proxy.size.width, proxy.size.height)
                     VStack(spacing: unit * 0.05) {
@@ -47,6 +56,9 @@ struct ExtraPlayback: View {
                             artwork(track).frame(width: unit * 0.12, height: unit * 0.12).clipped()
                             caption(track, unit * 0.04)
                             Spacer(minLength: 0)
+                            ProgressBlock(session: session, theme: .resolve("black"), barHeight: unit * 0.005,
+                                          timeSize: unit * 0.02)
+                                .frame(width: proxy.size.width * 0.26)
                         }
                     }
                     .padding(unit * 0.06)
@@ -57,14 +69,15 @@ struct ExtraPlayback: View {
         }
         .foregroundStyle(.white)
         .background(Color.black.ignoresSafeArea())
-        .task(id: key) { await rotateFacts(key) }
+        .task(id: key) { await loadFacts(key) }
     }
 
-    private func rotateFacts(_ key: FactKey?) async {
+    private func loadFacts(_ key: FactKey?) async {
         guard !Task.isCancelled, key == factKey else { return }
         page = nil
         guard let key else { return }
         do {
+            async let seconds = Self.rotationInterval(key.url)
             try await Task.sleep(for: .milliseconds(500))
             guard key == factKey else { return }
             var request = URLRequest(url: key.url)
@@ -74,17 +87,20 @@ struct ExtraPlayback: View {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
             let facts = try JSONDecoder().decode(Facts.self, from: data).facts
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-            var index = 0
-            while !facts.isEmpty, !Task.isCancelled, key == factKey {
-                page = (key, facts[index], index, facts.count)
-                guard facts.count > 1 else { return }
-                try await Task.sleep(for: .seconds(25))
-                index = (index + 1) % facts.count
-            }
+            let delay = await seconds
+            guard !Task.isCancelled, key == factKey else { return }
+            interval = delay
+            page = (key, FactRotation(facts))
         } catch {
             // Loading and failed requests leave the detailed player visible.
         }
+    }
+
+    private nonisolated static func rotationInterval(_ url: URL) async -> Double {
+        let request = URLRequest(url: url.appendingPathComponent("config"), timeoutInterval: 3)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return 25 }
+        return FactRotation.interval(data)
     }
 
     private func artwork(_ track: Track) -> some View {
@@ -142,6 +158,8 @@ struct ExtraPlayback: View {
                     .accessibilityHidden(true)
                 }
                 caption(track, unit * 0.043)
+                ProgressBlock(session: session, theme: .resolve("black"), barHeight: unit * 0.005,
+                              timeSize: unit * 0.02, showTime: layout != "facts-overlay")
             }
             .frame(maxHeight: columns && wide ? side : .infinity)
         }
@@ -169,8 +187,6 @@ struct ExtraPlayback: View {
                     meter("R", signal.rms[1])
                 }
             }
-        } else if let signal = session.signal, !signal.rms.isEmpty, layout == "visualizer" {
-            visualizer(signal)
         } else {
             Text("Waiting for live audio").font(.title2).opacity(0.72)
         }
@@ -233,24 +249,4 @@ struct ExtraPlayback: View {
         }
     }
 
-    private func visualizer(_ signal: Signal) -> some View {
-        let energy = Self.level(signal.rms.max() ?? -60)
-        let crest = Self.level(signal.peaks.max() ?? -60)
-        let levels = signal.bands.isEmpty ? signal.rms : signal.bands
-        return Canvas { context, size in
-            let radius = min(size.width, size.height) * 0.48
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.blendMode = .plusLighter
-            for i in 0..<48 {
-                let band = Self.level(levels[i * levels.count / 48])
-                let x = radius * (energy * 0.52 + band * 0.48)
-                let y = radius * (crest * 0.38 + band * 0.16)
-                let ring = Path(ellipseIn: CGRect(x: -x, y: -y, width: 2 * x, height: 2 * y))
-                let tint = Color(hue: 0.46 + band * 0.34, saturation: 0.78, brightness: 1)
-                context.stroke(ring, with: .color(tint.opacity(0.36)), lineWidth: radius * 0.005)
-                context.rotate(by: .degrees(180 / 48.0))
-            }
-        }
-        .accessibilityLabel("Audio visualizer")
-    }
 }

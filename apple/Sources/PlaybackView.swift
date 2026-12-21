@@ -128,7 +128,7 @@ private func clamp<T: Comparable>(_ value: T, _ lo: T, _ hi: T) -> T {
 /// The web derives gradients from the cover's palette. Natively we get the
 /// same "album-coloured room" by blurring the cover itself behind a scrim, so
 /// every colour-based background stays tied to the artwork without pixel work.
-private struct DisplayTheme {
+struct DisplayTheme {
     enum Backdrop {
         case solid(Color)
         case artwork(blur: CGFloat, scrim: Double, saturation: Double)
@@ -302,12 +302,12 @@ private struct ProgressTrack: View {
             }
         }
         .frame(height: height)
-        .animation(.linear(duration: 1), value: fraction)
+        .animation(.linear(duration: 0.25), value: fraction)
     }
 }
 
-private struct ProgressBlock: View {
-    let session: Session
+struct ProgressBlock: View {
+    @ObservedObject var session: Session
     let theme: DisplayTheme
     let barHeight: CGFloat
     let timeSize: CGFloat
@@ -478,7 +478,7 @@ private struct TrackText: View {
 }
 
 private func clockString(_ seconds: Double) -> String {
-    guard seconds.isFinite, seconds > 0 else { return "0:00" }
+    guard seconds > 0, seconds < Double(Int.max) else { return "0:00" }
     let total = Int(seconds.rounded(.down))
     let hours = total / 3600
     let minutes = (total % 3600) / 60

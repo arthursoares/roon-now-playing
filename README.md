@@ -116,9 +116,11 @@ the URL of your **Roon Now Playing server** manually (for example,
 | Open settings or change zones | Double-tap | Back |
 
 These controls are disabled when interactions are locked. Use `/admin` in a
-browser to manage displays. The native apps use system typography, simplified
-backgrounds and a single visualizer rather than the web client's scene library.
-The Box Set layout is web-only.
+browser to select any of the 12 visualizer scenes. The native apps use system
+typography, simplified backgrounds and native effects. MilkDrop switches among
+eight native presets every 20 seconds rather than using the web client's
+Butterchurn library. Facts rotate at the server's configured interval while
+playing. Box Set remains web-only.
 
 Run the session tests on macOS with `swift test --package-path apple`.
 
