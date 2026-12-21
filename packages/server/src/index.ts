@@ -3,9 +3,10 @@ import { createServer } from 'http';
 import type { Socket } from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import type { NowPlaying } from '@roon-screen-cover/shared';
 import { getRoonClient, isRoonEnabled } from './roon.js';
 import { WebSocketManager } from './websocket.js';
-import { createArtworkRouter } from './artwork.js';
+import { ArtworkWarmer, createArtworkRouter } from './artwork.js';
 import { createAdminRouter } from './admin.js';
 import { createFactsRouter } from './facts.js';
 import { ClientNameStore } from './clientNames.js';
@@ -91,6 +92,12 @@ async function main(): Promise<void> {
   // Wire client settings store for persistence
   wsManager.setClientSettingsStore(clientSettingsStore);
   wsManager.setAlbumHistoryStore(new AlbumHistoryStore());
+
+  // Keep covers for played albums cached for the Album Wall, even with no display connected.
+  if (roonClient) {
+    const artworkWarmer = new ArtworkWarmer(roonClient);
+    roonClient.on('now_playing', (nowPlaying: NowPlaying) => { void artworkWarmer.warm(nowPlaying); });
+  }
 
   // Connect external source manager to WebSocket
   wsManager.setExternalSourceManager(externalSourceManager);

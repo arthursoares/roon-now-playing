@@ -25,16 +25,18 @@ struct PlaybackView: View {
                 fontScale: session.fontScale,
                 artworkScale: session.artworkScale
             )
+            let layout = PlaybackLayoutKind(activeLayout)
             Group {
-                switch PlaybackLayoutKind(activeLayout) {
+                switch layout {
                 case .detailed: DetailedPlayback(session: session, metrics: metrics)
                 case .minimal: MinimalPlayback(session: session, metrics: metrics)
                 case .fullscreen: FullscreenPlayback(session: session, metrics: metrics)
                 case .ambient: AmbientPlayback(session: session, metrics: metrics)
                 case .cover: CoverPlayback(session: session, metrics: metrics)
                 case .basic: BasicPlayback(session: session, metrics: metrics)
-                case .albumWall: AlbumWallPlayback(session: session, metrics: metrics)
-                case .albumGallery: AlbumGalleryPlayback(session: session)
+                case .albumWall, .albumGallery:
+                    AlbumPlayback(session: session, metrics: metrics, gallery: layout == .albumGallery)
+                        .equatable()
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -79,7 +81,7 @@ private enum TypeStep {
     }
 }
 
-private struct DisplayMetrics {
+private struct DisplayMetrics: Equatable {
     let size: CGSize
     let fontScale: CGFloat
     let artworkScale: CGFloat
@@ -493,11 +495,6 @@ private func trackIdentity(_ track: Track?) -> String {
     return "\(track.title)\u{1F}\(track.artist)\u{1F}\(track.album)"
 }
 
-private func albumIdentity(artist: String, album: String) -> String {
-    let normalize = { (value: String) in value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-    return "\(normalize(artist))\u{1F}\(normalize(album))"
-}
-
 // MARK: - Detailed
 
 private struct DetailedPlayback: View {
@@ -824,43 +821,52 @@ private struct BasicPlayback: View {
 
 // MARK: - Album wall & gallery
 
-private struct WallAlbum: Identifiable {
-    let id: String
-    let artist: String
-    let album: String
-    let artworkKey: String?
-}
-
-/// Distinct recent albums with the current album pinned first (AlbumWallLayout).
-@MainActor
-private func wallAlbums(_ session: Session) -> (current: WallAlbum?, history: [WallAlbum]) {
-    var seen = Set<String>()
-    var history: [WallAlbum] = []
-    for album in session.albums {
-        let id = albumIdentity(artist: album.artist, album: album.album)
-        guard seen.insert(id).inserted else { continue }
-        history.append(WallAlbum(id: id, artist: album.artist, album: album.album, artworkKey: album.artworkKey))
-    }
-    guard let track = session.track else { return (nil, history) }
-    let currentID = albumIdentity(artist: track.artist, album: track.album)
-    let stored = history.first { $0.id == currentID }
-    let current = WallAlbum(
-        id: currentID,
-        artist: track.artist,
-        album: track.album,
-        artworkKey: track.artworkKey ?? stored?.artworkKey
-    )
-    return (current, history.filter { $0.id != currentID })
-}
-
-private struct AlbumWallPlayback: View {
-    @ObservedObject var session: Session
+/// Only the progress block observes the clock. Comparing snapshots here keeps
+/// signal frames and position ticks out of the album and image pipelines.
+private struct AlbumPlayback: View, Equatable {
+    let session: Session
     let metrics: DisplayMetrics
+    let gallery: Bool
+    let historyAlbums: [Album]
+    let track: Track?
+    let address: String
+    let background: String
+    let state: String
+    let queue: [QueueItem]
+
+    init(session: Session, metrics: DisplayMetrics, gallery: Bool) {
+        self.session = session
+        self.metrics = metrics
+        self.gallery = gallery
+        historyAlbums = session.albums
+        track = session.track
+        address = session.address
+        background = session.background
+        state = session.state
+        queue = session.queue
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.session === rhs.session && lhs.metrics == rhs.metrics && lhs.gallery == rhs.gallery
+            && lhs.historyAlbums == rhs.historyAlbums && lhs.track == rhs.track && lhs.address == rhs.address
+            && (lhs.gallery || (lhs.background == rhs.background && lhs.state == rhs.state && lhs.queue == rhs.queue))
+    }
 
     var body: some View {
-        let theme = DisplayTheme.resolve(session.background, scrimBoost: 0.2)
-        let url = session.artworkURL(session.track?.artworkKey)
-        let albums = wallAlbums(session).history
+        let collection = AlbumCollection(track: track, history: historyAlbums)
+        if gallery {
+            AlbumGalleryPlayback(session: session, albums: collection.gallery, pinsCurrent: collection.pinsCurrent)
+                .id(address)
+        } else {
+            wall(collection)
+        }
+    }
+
+    @ViewBuilder
+    private func wall(_ collection: AlbumCollection) -> some View {
+        let theme = DisplayTheme.resolve(background, scrimBoost: 0.2)
+        let url = session.artworkURL(collection.current?.artworkKey)
+        let albums = collection.history
         let pad = clamp(metrics.width * 0.034, 24, 80)
         let innerW = metrics.width - pad * 2
         let innerH = metrics.height - pad * 2
@@ -911,9 +917,9 @@ private struct AlbumWallPlayback: View {
         let title = metrics.viewport(32, 3.3, 92.8)
         let caption = metrics.viewport(11.5, 0.75, 16.8)
         VStack(alignment: .leading, spacing: 0) {
-            PlayStateIndicator(state: session.state, color: theme.tertiary, size: caption * 1.2)
+            PlayStateIndicator(state: state, color: theme.tertiary, size: caption * 1.2)
                 .frame(height: caption * 1.2)
-            if let track = session.track {
+            if let track {
                 Text(track.title)
                     .font(.system(size: title, weight: .semibold))
                     .tracking(-title * 0.03)
@@ -933,7 +939,7 @@ private struct AlbumWallPlayback: View {
                     .padding(.top, 5)
                 ProgressBlock(session: session, theme: theme, barHeight: 3, timeSize: caption)
                     .padding(.top, clamp(metrics.width * 0.025, 24, 48))
-                UpNextLine(queue: session.queue, theme: theme, size: caption * 1.15, limit: 2, showArtist: false)
+                UpNextLine(queue: queue, theme: theme, size: caption * 1.15, limit: 2, showArtist: false)
                     .padding(.top, caption * 0.6)
             } else {
                 NothingPlaying(theme: theme, size: title * 0.8)
@@ -943,17 +949,15 @@ private struct AlbumWallPlayback: View {
     }
 
     @ViewBuilder
-    private func history(_ albums: [WallAlbum], theme: DisplayTheme, width: CGFloat, height: CGFloat, columns: Int) -> some View {
+    private func history(_ albums: [Album], theme: DisplayTheme, width: CGFloat, height: CGFloat, columns: Int) -> some View {
         let spacing = clamp(metrics.width * 0.0125, 8, 29)
-        let tile = max(1, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
         let nameSize = metrics.viewport(11.5, 0.75, 32)
         let artistSize = metrics.viewport(10.2, 0.6, 24)
         let headerSize = metrics.viewport(11, 0.7, 16)
         let headerH = headerSize * 1.4 + spacing
         let caption = clamp(metrics.width * 0.0065, 5, 13) + nameSize * 1.25 + artistSize * 1.3 + 3
-        let rowH = tile + caption
-        let rows = max(1, Int((height - headerH + spacing) / (rowH + spacing)))
-        let visible = Array(albums.prefix(rows * columns))
+        let grid = AlbumWallGrid(size: CGSize(width: width, height: height - headerH), count: albums.count,
+                                 maxColumns: columns, spacing: spacing, caption: caption)
 
         VStack(alignment: .leading, spacing: spacing) {
             HStack {
@@ -968,7 +972,7 @@ private struct AlbumWallPlayback: View {
             .foregroundStyle(theme.tertiary)
             .frame(height: headerSize * 1.4)
 
-            if visible.isEmpty {
+            if albums.isEmpty {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(theme.primary.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [6, 6]))
                     .overlay {
@@ -978,90 +982,132 @@ private struct AlbumWallPlayback: View {
                     }
                     .frame(maxHeight: min(height - headerH, 280))
             } else {
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.fixed(tile), spacing: spacing, alignment: .top), count: columns),
-                    alignment: .leading,
-                    spacing: spacing
-                ) {
-                    ForEach(visible) { album in
-                        VStack(alignment: .leading, spacing: 0) {
-                            ArtworkView(
-                                url: session.artworkURL(album.artworkKey),
-                                theme: theme,
-                                fill: true,
-                                cornerRadius: clamp(metrics.width * 0.005, 5, 12),
-                                shadowRadius: 14,
-                                shadowY: 8
-                            )
-                            .frame(width: tile, height: tile)
-                            Text(album.album)
-                                .font(.system(size: nameSize, weight: .medium))
-                                .foregroundStyle(theme.primary)
-                                .padding(.top, clamp(metrics.width * 0.0065, 5, 13))
-                            Text(album.artist)
-                                .font(.system(size: artistSize))
-                                .foregroundStyle(theme.tertiary)
-                                .padding(.top, 3)
+                let initial = AlbumRotation(albums: albums, capacity: grid.capacity, pinsCurrent: false)
+                RotatingAlbums(initial: initial) { visible in
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.fixed(grid.tile), spacing: spacing, alignment: .top),
+                                       count: grid.columns),
+                        alignment: .center,
+                        spacing: spacing
+                    ) {
+                        ForEach(visible.indices, id: \.self) { slot in
+                            let album = visible[slot]
+                            VStack(alignment: .leading, spacing: 0) {
+                                ArtworkView(
+                                    url: session.artworkURL(album.artworkKey),
+                                    theme: theme,
+                                    fill: true,
+                                    cornerRadius: clamp(metrics.width * 0.005, 5, 12),
+                                    shadowRadius: 14,
+                                    shadowY: 8
+                                )
+                                .frame(width: grid.tile, height: grid.tile)
+                                Text(album.album)
+                                    .font(.system(size: nameSize, weight: .medium))
+                                    .foregroundStyle(theme.primary)
+                                    .padding(.top, clamp(metrics.width * 0.0065, 5, 13))
+                                Text(album.artist)
+                                    .font(.system(size: artistSize))
+                                    .foregroundStyle(theme.tertiary)
+                                    .padding(.top, 3)
+                            }
+                            .lineLimit(1)
+                            .frame(width: grid.tile, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                            .id(album.artworkKey ?? album.id)
+                            .transition(.albumReveal)
                         }
-                        .lineLimit(1)
-                        .frame(width: tile, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                        .transition(.opacity.combined(with: .offset(y: 12)))
                     }
                 }
-                .animation(.easeOut(duration: 0.5), value: visible.map(\.id))
             }
         }
         .frame(width: width, height: height, alignment: .center)
     }
 }
 
-/// Covers-only mosaic that always fills the screen (calculateAlbumGalleryGeometry).
 private struct AlbumGalleryPlayback: View {
-    @ObservedObject var session: Session
-
-    private static let minimumSlots = 40
+    let session: Session
+    let albums: [Album]
+    let pinsCurrent: Bool
 
     var body: some View {
-        let theme = DisplayTheme.resolve("black")
-        let wall = wallAlbums(session)
-        let albums = (wall.current.map { [$0] } ?? []) + wall.history
-
         GeometryReader { geo in
-            let width = max(1, geo.size.width)
-            let height = max(1, geo.size.height)
             if albums.isEmpty {
                 Image(systemName: "square.grid.3x3")
                     .font(.system(size: 56, weight: .ultraLight))
-                    .foregroundStyle(theme.placeholderGlyph)
-                    .frame(width: width, height: height)
+                    .foregroundStyle(DisplayTheme.resolve("black").placeholderGlyph)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel("Nothing playing")
             } else {
-                let slots = max(Self.minimumSlots, albums.count)
-                let columns = max(1, Int((Double(slots) * Double(width / height)).squareRoot().rounded()))
-                let rows = (slots + columns - 1) / columns
-                let tile = max(width / CGFloat(columns), height / CGFloat(rows))
-                VStack(spacing: 0) {
-                    ForEach(0..<rows, id: \.self) { row in
-                        HStack(spacing: 0) {
-                            ForEach(0..<columns, id: \.self) { column in
-                                let index = row * columns + column
-                                let album = albums[index % albums.count]
-                                ArtworkView(url: session.artworkURL(album.artworkKey), theme: theme, cornerRadius: 0)
-                                    .frame(width: tile, height: tile)
-                                    .background(Color.black)
-                                    .accessibilityHidden(index >= albums.count)
-                                    .accessibilityLabel("\(album.album), \(album.artist)")
+                let grid = AlbumGalleryGrid(size: geo.size, count: albums.count)
+                let initial = AlbumRotation(albums: albums, capacity: grid.capacity, pinsCurrent: pinsCurrent)
+                RotatingAlbums(initial: initial) { visible in
+                    ZStack {
+                        ForEach(visible.indices, id: \.self) { slot in
+                            let album = visible[slot]
+                            AsyncImage(url: session.artworkURL(album.artworkKey)) { phase in
+                                phase.image?.resizable().scaledToFill()
                             }
+                            .frame(width: grid.tile, height: grid.tile)
+                            .clipped()
+                            .accessibilityLabel("\(album.album), \(album.artist)")
+                            .id(album.artworkKey)
+                            .transition(.albumReveal)
+                            .position(grid.center(of: slot))
                         }
                     }
                 }
-                .frame(width: tile * CGFloat(columns), height: tile * CGFloat(rows))
-                .position(x: width / 2, y: height / 2)
             }
         }
         .background(Color.black)
         .clipped()
         .ignoresSafeArea()
+    }
+}
+
+/// Sleep only while the scene is active. The task is cancelled on disappearance,
+/// a change of collection/capacity, or a switch to Reduce Motion.
+private struct RotatingAlbums<Content: View>: View {
+    let initial: AlbumRotation
+    let content: (ArraySlice<Album>) -> Content
+    @State private var rotation: AlbumRotation?
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var current: AlbumRotation {
+        guard let rotation, rotation.albums == initial.albums, rotation.capacity == initial.capacity,
+              rotation.pinsCurrent == initial.pinsCurrent else { return initial }
+        return rotation
+    }
+
+    var body: some View {
+        let running = phase == .active && !reduceMotion && initial.canAdvance
+        content(current.visible)
+            .task(id: running ? initial : nil) {
+                guard running else { return }
+                var next = current
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    next.advance()
+                    withAnimation(.easeInOut(duration: 0.75)) { rotation = next }
+                }
+            }
+    }
+}
+
+private struct CoverTurn: ViewModifier {
+    let degrees: Double
+    func body(content: Content) -> some View {
+        content.rotation3DEffect(.degrees(degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
+    }
+}
+
+private extension AnyTransition {
+    static var albumReveal: AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: CoverTurn(degrees: -65), identity: CoverTurn(degrees: 0)),
+            removal: .modifier(active: CoverTurn(degrees: 65), identity: CoverTurn(degrees: 0))
+        ).combined(with: .opacity)
     }
 }

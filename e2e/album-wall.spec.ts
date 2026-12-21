@@ -39,6 +39,7 @@ async function seedAlbums(page: Page, zone: string, count = 12) {
     });
     expect(response.ok()).toBe(true);
   }
+  return covers;
 }
 
 test('Album Wall retains and displays the complete zone history after reload', async ({ page }, testInfo) => {
@@ -95,53 +96,129 @@ test('Album Wall clears history on zone changes and renders missing artwork', as
   await expect(page.locator('.empty-history')).toBeVisible();
 });
 
-async function expectCoverMosaic(page: Page) {
+async function expectCoverMosaic(page: Page, full = true) {
   await expect.poll(() => page.locator('.gallery-card').evaluateAll((cards) => {
     let coveredArea = 0;
+    const sources = new Set<string>();
     const squareTiles = cards.every((card) => {
-      const frame = card.querySelector('.album-cover-frame')!.getBoundingClientRect();
+      const frame = card.getBoundingClientRect();
       const image = card.querySelector('img');
       const visibleWidth = Math.max(0, Math.min(frame.right, innerWidth) - Math.max(frame.left, 0));
       const visibleHeight = Math.max(0, Math.min(frame.bottom, innerHeight) - Math.max(frame.top, 0));
       coveredArea += visibleWidth * visibleHeight;
+      if (!image || sources.has(image.src)) return false;
+      sources.add(image.src);
       return Math.abs(frame.width - frame.height) <= 1 && frame.width > 15 &&
-        image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0 &&
+        visibleWidth > 0 && visibleHeight > 0 && image.complete && image.naturalWidth > 0 &&
         getComputedStyle(image).objectFit === 'contain';
     });
-    return squareTiles && Math.abs(coveredArea - innerWidth * innerHeight) < innerWidth * innerHeight * 0.001;
-  }), { message: 'Square, uncropped tiles should cover every viewport pixel; only screen edges may clip them' }).toBe(true);
+    if (!cards.length || !squareTiles) return 'invalid';
+    return Math.abs(coveredArea - innerWidth * innerHeight) < innerWidth * innerHeight * 0.001 ? 'full' : 'sparse';
+  }), { message: 'Every tile should be square and have a unique, loaded cover' })
+    .toMatch(full ? /^full$/ : /^(full|sparse)$/);
 }
 
 test('Album Gallery fills the viewport with covers only and clips only at screen edges', async ({ page }, testInfo) => {
   const zone = `gallery-${randomUUID()}`;
-  await seedAlbums(page, zone);
+  await seedAlbums(page, zone, 50);
   await page.goto(`/?layout=album-gallery&zone=${zone}`);
   const gallery = page.locator('.album-gallery-layout');
   await expect(gallery).toBeVisible();
-  await expect(page.locator('.gallery-card')).toHaveCount(40);
-  await expect(page.locator('.gallery-card:not([aria-hidden="true"])')).toHaveCount(12);
+  await expect.poll(() => page.locator('.gallery-card').count()).toBeGreaterThan(12);
+  await expect(page.locator('.gallery-card[aria-hidden="true"]')).toHaveCount(0);
   await expect(page.locator('.hero, .gallery-header, .album-copy, .current-marker')).toHaveCount(0);
   expect((await gallery.innerText()).trim()).toBe('');
   await expect(page.locator('.gallery-card').first()).toHaveAttribute('aria-current', 'true');
-  await expect(page.locator('.gallery-card').first().locator('img')).toHaveAttribute('alt', 'Evening Studies 12 by The Session 12');
+  await expect(page.locator('.gallery-card').first().locator('img')).toHaveAttribute('alt', 'Evening Studies 50 by The Session 50');
   await expectCoverMosaic(page);
   const directory = path.join('e2e/screenshots/album-gallery', testInfo.project.name);
   fs.mkdirSync(directory, { recursive: true });
   await page.screenshot({ path: path.join(directory, 'gallery.jpg'), type: 'jpeg', quality: 85, animations: 'disabled' });
 });
 
-test('Album Gallery fills the screen with incomplete history and on landscape phones', async ({ page }, testInfo) => {
+test('Album Gallery never repeats covers to pad small collections or phone screens', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'TV-1080p', 'This regression supplies its own viewport sizes');
   for (const count of [1, 3, 5, 11, 12]) {
     const zone = `partial-gallery-${randomUUID()}`;
     await seedAlbums(page, zone, count);
     await page.goto(`/?layout=album-gallery&zone=${zone}`);
-    await expect(page.locator('.gallery-card')).toHaveCount(40);
-    await expect(page.locator('.gallery-card:not([aria-hidden="true"])')).toHaveCount(count);
-    await expectCoverMosaic(page);
+    await expect(page.locator('.gallery-card')).toHaveCount(count);
+    await expectCoverMosaic(page, false);
   }
   for (const viewport of [{ width: 600, height: 400 }, { width: 568, height: 320 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    await expectCoverMosaic(page);
+    await expectCoverMosaic(page, false);
+  }
+});
+
+test('a compilation stays a single cover across track artists and reloads', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'TV-1080p', 'Checks the shared album identity, independent of geometry');
+  const zone = `compilation-${randomUUID()}`;
+  const [cover] = await seedAlbums(page, zone, 1);
+  const response = await page.request.post(`${serverUrl}/api/sources/${zone}/now-playing`, {
+    data: {
+      zone_name: 'Listening room', state: 'playing', title: 'Another song', artist: 'Guest artist',
+      album: 'Evening Studies 1', artwork_url: cover,
+    },
+  });
+  expect(response.ok()).toBe(true);
+  await page.goto(`/?layout=album-wall&zone=${zone}`);
+  await expect(page.locator('.hero h1')).toHaveText('Another song');
+  await expect(page.locator('.album-card')).toHaveCount(0);
+  await page.goto(`/?layout=album-gallery&zone=${zone}`);
+  await expect(page.locator('.gallery-card img')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.gallery-card img')).toHaveCount(1);
+  await expectCoverMosaic(page, false);
+});
+
+test('a later track without artwork uses the saved album cover in both layouts', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'TV-1080p', 'Checks the shared disk cache, independent of geometry');
+  const zone = `cached-${randomUUID()}`;
+  await seedAlbums(page, zone, 1);
+  const response = await page.request.post(`${serverUrl}/api/sources/${zone}/now-playing`, {
+    data: {
+      zone_name: 'Listening room', state: 'playing', title: 'Track two',
+      artist: 'The Session 1', album: 'Evening Studies 1',
+    },
+  });
+  expect(response.ok()).toBe(true);
+  await page.goto(`/?layout=album-wall&zone=${zone}`);
+  await expect(page.locator('.hero h1')).toHaveText('Track two');
+  const artwork = page.locator('.hero-artwork');
+  await expect(artwork).toBeVisible();
+  await expect.poll(() => artwork.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const url = await artwork.getAttribute('src');
+  await expect(page.locator('.album-card')).toHaveCount(0);
+  await page.goto(`/?layout=album-gallery&zone=${zone}`);
+  await expect(page.locator('.gallery-card img')).toHaveAttribute('src', url!);
+});
+
+test('both album layouts rotate in older covers without changing the current album', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'TV-1080p', 'Checks the live rotation clock once');
+  test.setTimeout(60_000);
+  const zone = `rotation-${randomUUID()}`;
+  await seedAlbums(page, zone, 54);
+  await page.clock.install();
+  for (const [layout, selector, current] of [
+    ['album-gallery', '.gallery-card img:not([alt=""])', '.gallery-card[aria-current="true"] img:not([alt=""])'],
+    ['album-wall', '.album-card img:not([alt=""])', '.hero img'],
+  ] as const) {
+    await page.goto(`/?layout=${layout}&zone=${zone}`);
+    const covers = () => page.locator(selector).evaluateAll(images => images.map(image => (image as HTMLImageElement).src));
+    await expect.poll(async () => (await covers()).length).toBeGreaterThan(8);
+    const hero = await page.locator(current).first().getAttribute('src');
+    const original = await covers();
+    expect(new Set(original).size).toBe(original.length);
+    await expect.poll(async () => (await covers()).some(src => !original.includes(src)), { timeout: 14_000 }).toBe(true);
+    await expect(page.locator(current).first()).toHaveAttribute('src', hero!);
+    await expect.poll(async () => new Set(await covers()).size).toBe(original.length);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.reload();
+    await expect.poll(async () => (await covers()).length).toBe(original.length);
+    const still = await covers();
+    await page.clock.fastForward(18_000);
+    expect(await covers()).toEqual(still);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
   }
 });

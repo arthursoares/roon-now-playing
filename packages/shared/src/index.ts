@@ -417,7 +417,7 @@ export interface RecentAlbum {
   last_played_at: number;
 }
 
-export const ALBUM_HISTORY_LIMIT = 12;
+export const ALBUM_HISTORY_LIMIT = 120;
 
 export function getAlbumId(artist: string, album: string): string {
   return JSON.stringify([artist.trim().toLowerCase(), album.trim().toLowerCase()]);
