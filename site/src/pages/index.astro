@@ -23,7 +23,7 @@ const backgrounds = [
 ];
 
 const features = [
-  { t: '15 display layouts', d: 'Show the current album with its disc, recent listening history, an edge-to-edge cover gallery, AI facts, or audio-reactive visuals — choose a layout from the display or admin panel.', i: 'layout' },
+  { t: '15 web layouts', d: 'Show the current album and disc, recent listening history, a rotating cover gallery, AI facts, or audio-reactive visuals. Choose a layout from the display or admin panel.', i: 'layout' },
   { t: '14 dynamic backgrounds', d: 'Colors and gradients extracted live from the album artwork — radial, linear, mesh, duotone, blurred, posterized and more.', i: 'palette' },
   { t: 'AI facts with sources', d: 'Research the playing album through an optional ChatGPT connection, or generate facts with Anthropic, OpenAI, OpenRouter, or a local model. Reuse cached facts across displays.', i: 'spark' },
   { t: 'Multi-zone, multi-client', d: 'Run as many displays as you like, each on its own Roon zone, all updating in real time over WebSockets.', i: 'grid' },
@@ -130,7 +130,7 @@ const icon: Record<string, string> = {
       <div class="section-head">
         <p class="eyebrow">Looks</p>
         <h2>Fifteen layouts, fourteen backgrounds, your choice</h2>
-        <p>Choose a layout and a background derived from the album art, or fill the screen with covers in Album Gallery. Change the look from the display or remotely from the admin panel.</p>
+        <p>Album Gallery rotates through recently played covers without repeating them on screen. Album Wall keeps the current album and track details beside the rotating covers.</p>
       </div>
 
       <div class="gallery">
@@ -171,7 +171,7 @@ const icon: Record<string, string> = {
       <div class="section-head">
         <p class="eyebrow">Get started</p>
         <h2>Running in a couple of minutes</h2>
-        <p>It’s a single self-hosted service. Point a browser at it and you’re live — then scan a QR code to configure each screen from your phone.</p>
+        <p>Open your self-hosted server in a browser, or build the <a href={`${repo}#native-ipad-and-apple-tv-apps`}>native iPad and Apple TV apps</a> from source with Xcode.</p>
       </div>
 
       <div class="setup-grid">
@@ -416,6 +416,7 @@ automation:
 
     /* Setup */
     .setup-grid { display: grid; gap: 1.2rem; }
+    .setup, .hass__code { min-width: 0; }
     @media (min-width: 820px) { .setup-grid { grid-template-columns: 1fr 1fr; } }
     .setup h3 { display: flex; align-items: center; gap: 0.7rem; font-size: var(--step-1); margin-bottom: 1rem; }
     .num {

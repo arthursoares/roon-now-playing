@@ -179,7 +179,9 @@ Choose **VU** or **Spectrum** for a dedicated instrument with a now-playing stri
 - **Album Wall** (`/?layout=album-wall`) keeps the current album and track details alongside recently played covers.
 - **Album Gallery** (`/?layout=album-gallery`) displays album covers only.
 
-Both layouts rotate covers and respect reduced motion on the web and Apple devices.
+On the web, iPad and Apple TV, both layouts keep the current album pinned.
+Other tiles change every five seconds when enough covers are available and
+Reduce Motion is off.
 The server records up to 120 distinct played albums per zone in
 `DATA_DIR/album-history.json`, even when no displays are connected. It does not
 scan the queue or library. Tracks share an entry when the album title matches
