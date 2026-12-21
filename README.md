@@ -98,7 +98,15 @@ set `MDNS_ENABLED=true` and restart the server. This uses `dns-sd` on macOS
 or `avahi-publish-service` on Linux with Avahi running. No audio helper is
 required. Set `MDNS_PORT` only if the advertised port differs from `PORT`.
 
-If multicast is blocked or you're using the standard Docker image, enter
+The stock Docker image does not include Avahi. On a Linux host running
+Avahi, advertise the service from the host using the published port:
+
+```sh
+avahi-publish-service 'Roon Now Playing' _roon-nowplay._tcp 3000 v=1 scheme=http
+```
+
+Keep the command running while advertising. `MDNS_ENABLED` is not needed
+in the container. If multicast is blocked or discovery is unavailable, enter
 the URL of your **Roon Now Playing server** manually (for example,
 `http://192.168.1.50:3000`), not the address of your Roon Core.
 
@@ -110,6 +118,7 @@ the URL of your **Roon Now Playing server** manually (for example,
 These controls are disabled when interactions are locked. Use `/admin` in a
 browser to manage displays. The native apps use system typography, simplified
 backgrounds and a single visualizer rather than the web client's scene library.
+The Box Set layout is web-only.
 
 Run the session tests on macOS with `swift test --package-path apple`.
 
