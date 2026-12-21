@@ -6,7 +6,7 @@ import type {
   RecentAlbum,
   Track,
 } from '@roon-screen-cover/shared';
-import { ALBUM_HISTORY_LIMIT, getAlbumId } from '@roon-screen-cover/shared';
+import { getAlbumId } from '@roon-screen-cover/shared';
 import DynamicBackground from '../components/DynamicBackground.vue';
 import ProgressBar from '../components/ProgressBar.vue';
 import AlbumRatingMetadata from '../components/AlbumRatingMetadata.vue';
@@ -16,7 +16,17 @@ import type { PlaybackProgress } from '../utils/progress';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { isDynamicBackground } from '../utils/backgrounds';
-import { calculateAlbumGalleryGeometry } from '../utils/albumGallery';
+import {
+  advanceGalleryRotation,
+  buildAlbumPool,
+  calculateAlbumGalleryGeometry,
+  GALLERY_FLIP_DURATION_MS,
+  GALLERY_ROTATION_INTERVAL_MS,
+  reconcileGallerySlots,
+  WALL_OTHER_ALBUM_LIMIT,
+  type GalleryRotationState,
+  type GallerySlot,
+} from '../utils/albumGallery';
 
 const props = withDefaults(defineProps<{
   track: Track | null;
@@ -34,21 +44,8 @@ const props = withDefaults(defineProps<{
 });
 
 const backgroundRef = computed(() => props.galleryOnly ? 'black' : props.background);
-const artworkUrlRef = computed(() => props.galleryOnly ? null : props.artworkUrl);
-const { colors, vibrantGradient, palette } = useColorExtraction(artworkUrlRef);
-const { style: backgroundStyle } = useBackgroundStyle(backgroundRef, colors, vibrantGradient);
 const usesDynamicBackground = computed(() => !props.galleryOnly && isDynamicBackground(props.background));
 const rootComponent = computed(() => usesDynamicBackground.value ? DynamicBackground : 'div');
-const rootBindings = computed(() => usesDynamicBackground.value
-  ? {
-      type: props.background,
-      artworkUrl: props.artworkUrl,
-      palette: palette.value,
-      vibrantGradient: vibrantGradient.value,
-      style: backgroundStyle.value,
-    }
-  : { style: backgroundStyle.value }
-);
 const contentContrastStyle = computed(() => usesDynamicBackground.value
   ? {
       '--text-color': '#ffffff',
@@ -60,39 +57,107 @@ const contentContrastStyle = computed(() => usesDynamicBackground.value
   : undefined
 );
 
-const currentAlbumId = computed(() => props.track
-  ? getAlbumId(props.track.artist, props.track.album)
+const currentAlbum = computed<RecentAlbum | null>(() => props.track
+  ? {
+      id: getAlbumId(props.track.artist, props.track.album),
+      artist: props.track.artist,
+      album: props.track.album,
+      artwork_key: props.track.artwork_key,
+      last_played_at: 0,
+    }
   : null
 );
 
-const distinctHistoryAlbums = computed(() => {
-  const seenAlbumIds = new Set<string>();
-  return props.albumHistory.filter((album) => {
-    if (seenAlbumIds.has(album.id)) return false;
-    seenAlbumIds.add(album.id);
-    return true;
-  });
+const failedArtworkKeys = ref<ReadonlySet<string>>(new Set());
+// Hero URLs that failed since the live artwork last changed; each is tried once.
+const failedHeroUrls = ref<ReadonlySet<string>>(new Set());
+
+// Covers can fail transiently on always-on displays. One shared timer, started
+// by the first failure, forgets all failures a minute later so each broken
+// cover is retried at most once per window.
+const ARTWORK_RETRY_MS = 60_000;
+let artworkRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleArtworkRetry(): void {
+  if (artworkRetryTimer) return;
+  artworkRetryTimer = setTimeout(() => {
+    artworkRetryTimer = null;
+    failedArtworkKeys.value = new Set();
+    failedHeroUrls.value = new Set();
+  }, ARTWORK_RETRY_MS);
+}
+
+function recentArtworkUrl(album: RecentAlbum): string | null {
+  return album.artwork_key ? `/api/artwork/${album.artwork_key}` : null;
+}
+
+function hasArtwork(album: RecentAlbum): boolean {
+  return !!album.artwork_key && !failedArtworkKeys.value.has(album.artwork_key);
+}
+
+function markArtworkFailed(album: RecentAlbum): void {
+  if (!album.artwork_key || failedArtworkKeys.value.has(album.artwork_key)) return;
+  failedArtworkKeys.value = new Set(failedArtworkKeys.value).add(album.artwork_key);
+  scheduleArtworkRetry();
+}
+
+// Album Wall: the current album is the hero; earlier albums rotate through
+// up to eleven tiles, with placeholders for covers that are missing.
+const wallPool = computed(() => props.galleryOnly
+  ? []
+  : buildAlbumPool(props.albumHistory, currentAlbum.value, { failedArtworkKeys: failedArtworkKeys.value })
+);
+const previousAlbums = computed(() => currentAlbum.value ? wallPool.value.slice(1) : wallPool.value);
+const currentPoolAlbum = computed(() => currentAlbum.value ? wallPool.value[0] ?? null : null);
+// Live artwork first, then the first working cached cover for the same album.
+const heroArtworkUrl = computed(() => {
+  const cached = currentPoolAlbum.value;
+  const candidates = [props.artworkUrl, cached && hasArtwork(cached) ? recentArtworkUrl(cached) : null];
+  return candidates.find((url): url is string => !!url && !failedHeroUrls.value.has(url)) ?? null;
 });
-const previousAlbums = computed(() => distinctHistoryAlbums.value.filter((album) =>
-  album.id !== currentAlbumId.value
-));
-const galleryAlbums = computed<RecentAlbum[]>(() => {
-  const albums = [...distinctHistoryAlbums.value];
-  if (props.track && currentAlbumId.value) {
-    const currentIndex = albums.findIndex((album) => album.id === currentAlbumId.value);
-    const currentAlbum = currentIndex >= 0
-      ? albums.splice(currentIndex, 1)[0]
-      : {
-          id: currentAlbumId.value,
-          artist: props.track.artist,
-          album: props.track.album,
-          artwork_key: props.track.artwork_key,
-          last_played_at: Date.now(),
-        };
-    albums.unshift(currentAlbum);
+
+function markHeroArtworkFailed(event: Event): void {
+  const url = (event.target as HTMLImageElement | null)?.getAttribute('src');
+  if (!url || failedHeroUrls.value.has(url)) return;
+  failedHeroUrls.value = new Set(failedHeroUrls.value).add(url);
+  scheduleArtworkRetry();
+  // Let the pool move on to the next cached cover for this album.
+  for (const album of [currentAlbum.value, currentPoolAlbum.value]) {
+    if (album && recentArtworkUrl(album) === url) markArtworkFailed(album);
   }
-  return albums.slice(0, ALBUM_HISTORY_LIMIT);
+}
+const artworkUrlRef = computed(() => props.galleryOnly ? null : heroArtworkUrl.value);
+const { colors, vibrantGradient, palette } = useColorExtraction(artworkUrlRef);
+const { style: backgroundStyle } = useBackgroundStyle(backgroundRef, colors, vibrantGradient);
+const rootBindings = computed(() => usesDynamicBackground.value
+  ? {
+      type: props.background,
+      artworkUrl: heroArtworkUrl.value,
+      palette: palette.value,
+      vibrantGradient: vibrantGradient.value,
+      style: backgroundStyle.value,
+    }
+  : { style: backgroundStyle.value }
+);
+
+// New live artwork earns a fresh attempt; fallbacks never reset this, so it cannot loop.
+watch(() => props.artworkUrl, () => {
+  failedHeroUrls.value = new Set();
 });
+
+// Album Gallery: one tile per album with artwork, current album pinned first.
+const galleryAlbums = computed(() => props.galleryOnly
+  ? buildAlbumPool(props.albumHistory, currentAlbum.value, {
+      requireArtwork: true,
+      failedArtworkKeys: failedArtworkKeys.value,
+    })
+  : []
+);
+const galleryPinnedId = computed(() => {
+  const first = galleryAlbums.value[0];
+  return first && currentAlbum.value && first.id === currentAlbum.value.id ? first.id : null;
+});
+
 const galleryViewportRef = ref<HTMLElement | null>(null);
 const galleryViewportSize = ref({
   width: typeof window === 'undefined' ? 1 : Math.max(1, window.innerWidth),
@@ -103,31 +168,124 @@ const galleryGeometry = computed(() => calculateAlbumGalleryGeometry(
   galleryViewportSize.value.width,
   galleryViewportSize.value.height
 ));
-const galleryTiles = computed(() => {
-  const albums = galleryAlbums.value;
-  const tileCount = galleryGeometry.value.rowLengths.reduce((sum, length) => sum + length, 0);
-  if (albums.length === 0) return [];
 
-  return Array.from({ length: tileCount }, (_, index) => {
-    const album = albums[index % albums.length];
-    return {
-      album,
-      accessible: index < albums.length,
-      key: `${album.id}:${Math.floor(index / albums.length)}`,
-    };
+const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : null;
+const prefersReducedMotion = ref(!!reducedMotionQuery?.matches);
+const updateReducedMotion = (event: { matches: boolean }) => {
+  prefersReducedMotion.value = event.matches;
+};
+
+function coversCanMove(): boolean {
+  return !prefersReducedMotion.value
+    && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
+}
+
+interface CoverTile {
+  index: number;
+  slot: GallerySlot;
+  album: RecentAlbum;
+  outgoing: RecentAlbum | null;
+}
+
+/** Tiles that cycle through a pool of albums; shared by the wall and the gallery. */
+function useCoverRotation(
+  albums: () => RecentAlbum[],
+  slotCount: () => number,
+  pinnedId: () => string | null
+) {
+  const state = ref<GalleryRotationState | null>(null);
+  const poolIds = computed(() => albums().map((album) => album.id));
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const reconcile = (options: { animate?: boolean; settle?: boolean } = {}) => {
+    state.value = reconcileGallerySlots(state.value, poolIds.value, slotCount(), pinnedId(), options);
+  };
+  const scheduleSettle = () => {
+    if (settleTimer) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      reconcile({ settle: true });
+    }, GALLERY_FLIP_DURATION_MS + 50);
+  };
+
+  // Keyed on identities only, so seeks, new tracks from the same album and
+  // refreshed history objects leave the arrangement alone.
+  watch(
+    () => `${poolIds.value.join('\n')}|${slotCount()}|${pinnedId() ?? ''}`,
+    () => {
+      reconcile({ animate: !!state.value && coversCanMove() });
+      if (state.value?.slots.some((slot) => slot.previousId)) scheduleSettle();
+    },
+    { immediate: true }
+  );
+
+  const tiles = computed<CoverTile[]>(() => {
+    const byId = new Map(albums().map((album) => [album.id, album]));
+    return (state.value?.slots ?? []).flatMap((slot, index) => {
+      const album = byId.get(slot.id);
+      if (!album) return [];
+      const outgoing = slot.previousId ? byId.get(slot.previousId) ?? null : null;
+      return [{ index, slot, album, outgoing }];
+    });
   });
+
+  return {
+    tiles,
+    advance() {
+      if (!state.value || !coversCanMove()) return;
+      const next = advanceGalleryRotation(state.value, poolIds.value, pinnedId());
+      if (next === state.value) return;
+      state.value = next;
+      scheduleSettle();
+    },
+    stop() {
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = null;
+    },
+  };
+}
+
+// Mirrors the wall's breakpoints: two columns on phones, two rows on short landscape screens.
+const wallSlotCount = computed(() => {
+  const { width, height } = galleryViewportSize.value;
+  const limit = width <= 620 ? 6
+    : height <= 600 && width / height >= 6 / 5 ? 8
+      : WALL_OTHER_ALBUM_LIMIT;
+  return Math.min(limit, previousAlbums.value.length);
 });
+const wallRotation = useCoverRotation(
+  () => previousAlbums.value,
+  () => wallSlotCount.value,
+  () => null
+);
+const galleryRotation = useCoverRotation(
+  () => galleryAlbums.value,
+  () => galleryGeometry.value.slotCount,
+  () => galleryPinnedId.value
+);
+const wallTiles = wallRotation.tiles;
+const rotationTimer = setInterval(() => {
+  (props.galleryOnly ? galleryRotation : wallRotation).advance();
+}, GALLERY_ROTATION_INTERVAL_MS);
+
 const galleryRows = computed(() => {
+  const tiles = galleryRotation.tiles.value;
   let offset = 0;
   return galleryGeometry.value.rowLengths.map((length) => {
-    const row = galleryTiles.value.slice(offset, offset + length);
+    const row = tiles.slice(offset, offset + length);
     offset += length;
     return row;
-  });
+  }).filter((row) => row.length);
 });
 const galleryCanvasStyle = computed(() => ({
   width: `${galleryGeometry.value.canvasWidth}px`,
   height: `${galleryGeometry.value.canvasHeight}px`,
+}));
+const galleryTileStyle = computed(() => ({
+  width: `${galleryGeometry.value.tileSize}px`,
+  height: `${galleryGeometry.value.tileSize}px`,
 }));
 
 let galleryResizeObserver: ResizeObserver | null = null;
@@ -156,28 +314,20 @@ onMounted(() => {
   if (typeof ResizeObserver === 'undefined') {
     window.addEventListener('resize', updateGalleryViewportSize);
   }
+  reducedMotionQuery?.addEventListener?.('change', updateReducedMotion);
 });
 
 onUnmounted(() => {
+  clearInterval(rotationTimer);
+  if (artworkRetryTimer) clearTimeout(artworkRetryTimer);
+  artworkRetryTimer = null;
+  wallRotation.stop();
+  galleryRotation.stop();
   galleryResizeObserver?.disconnect();
   galleryResizeObserver = null;
   window.removeEventListener('resize', updateGalleryViewportSize);
+  reducedMotionQuery?.removeEventListener?.('change', updateReducedMotion);
 });
-
-const failedArtworkKeys = ref<Map<string, string | null>>(new Map());
-const heroArtworkFailed = ref(false);
-
-watch(artworkUrlRef, () => {
-  heroArtworkFailed.value = false;
-});
-
-function recentArtworkUrl(album: RecentAlbum): string | null {
-  return album.artwork_key ? `/api/artwork/${album.artwork_key}` : null;
-}
-
-function markArtworkFailed(album: RecentAlbum): void {
-  failedArtworkKeys.value = new Map(failedArtworkKeys.value).set(album.id, album.artwork_key);
-}
 </script>
 
 <template>
@@ -205,23 +355,25 @@ function markArtworkFailed(album: RecentAlbum): void {
           <div v-for="(row, rowIndex) in galleryRows" :key="rowIndex" class="gallery-row">
             <article
               v-for="tile in row"
-              :key="tile.key"
+              :key="tile.index"
               class="gallery-card"
-              :title="tile.accessible ? `${tile.album.album} — ${tile.album.artist}` : undefined"
-              :aria-label="tile.accessible ? `${tile.album.album} by ${tile.album.artist}` : undefined"
-              :aria-hidden="tile.accessible ? undefined : 'true'"
-              :aria-current="tile.accessible && tile.album.id === currentAlbumId ? 'true' : undefined"
+              :class="{ 'is-flipping': tile.outgoing }"
+              :style="galleryTileStyle"
+              :title="`${tile.album.album} — ${tile.album.artist}`"
+              :aria-label="`${tile.album.album} by ${tile.album.artist}`"
+              :aria-current="tile.slot.id === galleryPinnedId ? 'true' : undefined"
             >
-              <div class="album-cover-frame">
+              <div :key="`${tile.slot.id}:${tile.slot.flip}`" class="cover-face cover-face-in">
                 <img
-                  v-if="recentArtworkUrl(tile.album) && failedArtworkKeys.get(tile.album.id) !== tile.album.artwork_key"
                   :src="recentArtworkUrl(tile.album)!"
-                  :alt="tile.accessible ? `${tile.album.album} by ${tile.album.artist}` : ''"
+                  :alt="`${tile.album.album} by ${tile.album.artist}`"
                   class="album-cover artwork"
                   loading="eager"
                   @error="markArtworkFailed(tile.album)"
                 />
-                <div v-else class="cover-placeholder" aria-hidden="true"><span>♪</span></div>
+              </div>
+              <div v-if="tile.outgoing" class="cover-face cover-face-out" aria-hidden="true">
+                <img :src="recentArtworkUrl(tile.outgoing)!" alt="" class="album-cover artwork" />
               </div>
             </article>
           </div>
@@ -237,11 +389,11 @@ function markArtworkFailed(album: RecentAlbum): void {
         <div class="hero-cover">
           <div class="hero-artwork-frame">
             <img
-              v-if="artworkUrl && !heroArtworkFailed"
-              :src="artworkUrl"
+              v-if="heroArtworkUrl"
+              :src="heroArtworkUrl"
               :alt="track?.album ? `${track.album} album cover` : 'Current album cover'"
               class="hero-artwork artwork"
-              @error="heroArtworkFailed = true"
+              @error="markHeroArtworkFailed"
             />
             <div v-else class="cover-placeholder hero-placeholder" aria-hidden="true">
               <span>♪</span>
@@ -277,27 +429,34 @@ function markArtworkFailed(album: RecentAlbum): void {
           <p v-if="previousAlbums.length" class="history-count">{{ previousAlbums.length }}</p>
         </header>
 
-        <div v-if="previousAlbums.length" class="album-grid">
+        <div v-if="wallTiles.length" class="album-grid">
           <article
-            v-for="album in previousAlbums"
-            :key="album.id"
+            v-for="tile in wallTiles"
+            :key="tile.index"
             class="album-card"
-            :title="`${album.album} — ${album.artist}`"
+            :class="{ 'is-flipping': tile.outgoing }"
+            :title="`${tile.album.album} — ${tile.album.artist}`"
           >
             <div class="album-cover-frame">
-              <img
-                v-if="recentArtworkUrl(album) && failedArtworkKeys.get(album.id) !== album.artwork_key"
-                :src="recentArtworkUrl(album)!"
-                :alt="`${album.album} by ${album.artist}`"
-                class="album-cover"
-                loading="eager"
-                @error="markArtworkFailed(album)"
-              />
-              <div v-else class="cover-placeholder" aria-hidden="true"><span>♪</span></div>
+              <div :key="`${tile.slot.id}:${tile.slot.flip}`" class="cover-face cover-face-in">
+                <img
+                  v-if="hasArtwork(tile.album)"
+                  :src="recentArtworkUrl(tile.album)!"
+                  :alt="`${tile.album.album} by ${tile.album.artist}`"
+                  class="album-cover"
+                  loading="eager"
+                  @error="markArtworkFailed(tile.album)"
+                />
+                <div v-else class="cover-placeholder" aria-hidden="true"><span>♪</span></div>
+              </div>
+              <div v-if="tile.outgoing" class="cover-face cover-face-out" aria-hidden="true">
+                <img v-if="hasArtwork(tile.outgoing)" :src="recentArtworkUrl(tile.outgoing)!" alt="" class="album-cover" />
+                <div v-else class="cover-placeholder"><span>♪</span></div>
+              </div>
             </div>
-            <div class="album-copy">
-              <p class="album-name">{{ album.album }}</p>
-              <p class="album-artist">{{ album.artist }}</p>
+            <div :key="`${tile.slot.id}:${tile.slot.flip}`" class="album-copy">
+              <p class="album-name">{{ tile.album.album }}</p>
+              <p class="album-artist">{{ tile.album.artist }}</p>
             </div>
           </article>
         </div>
@@ -348,32 +507,66 @@ function markArtworkFailed(album: RecentAlbum): void {
   top: 50%;
   display: flex;
   flex-direction: column;
+  align-items: center;
   transform: translate(-50%, -50%);
 }
 
 .gallery-row {
-  width: 100%;
   display: flex;
   flex: 0 0 auto;
+  justify-content: center;
 }
 
+/* One square per album; sparse collections leave quiet black around larger tiles. */
 .gallery-card {
-  min-width: 0;
-  flex: 1 1 0;
-  aspect-ratio: 1;
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: #000;
+  perspective: 1600px;
 }
 
-.gallery-card .album-cover-frame {
+.cover-face {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
-  aspect-ratio: 1;
-  border-radius: 0;
-  box-shadow: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .gallery-card .album-cover {
   object-fit: contain;
   background: #000;
+}
+
+/* A slow card turn: the old cover folds away, then the new one unfolds. */
+.is-flipping .cover-face-out {
+  animation: cover-flip-out 600ms cubic-bezier(0.45, 0, 0.8, 0.35) both;
+}
+
+.is-flipping .cover-face-in {
+  animation: cover-flip-in 600ms cubic-bezier(0.2, 0.65, 0.3, 1) 600ms both;
+}
+
+.album-card.is-flipping .album-copy {
+  animation: copy-arrive 500ms ease-out 700ms both;
+}
+
+@keyframes cover-flip-out {
+  from { transform: rotateY(0deg); filter: brightness(1); }
+  to { transform: rotateY(90deg); filter: brightness(0.4); }
+}
+
+@keyframes cover-flip-in {
+  from { transform: rotateY(-90deg); filter: brightness(0.4); }
+  to { transform: rotateY(0deg); filter: brightness(1); }
+}
+
+@keyframes copy-arrive {
+  from { opacity: 0; transform: translateY(0.3rem); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .gallery-empty {
@@ -522,6 +715,7 @@ h1 {
 .album-card:nth-child(3n) { animation-delay: 80ms; }
 
 .album-cover-frame {
+  perspective: 1200px;
   border-radius: clamp(0.3rem, 0.5vw, 0.75rem);
   box-shadow: 0 0.7rem 1.8rem rgba(0, 0, 0, 0.18);
 }
@@ -671,7 +865,9 @@ h1 {
 @media (prefers-reduced-motion: reduce) {
   .album-wall-layout,
   .album-gallery-layout,
-  .album-card {
+  .album-card,
+  .is-flipping .cover-face,
+  .album-card.is-flipping .album-copy {
     transition: none;
     animation: none;
   }

@@ -159,7 +159,7 @@ Example: `http://localhost:3000/?zone=Office&layout=detailed&background=gradient
 | `basic` | Legacy-compatible layout for older browsers (iOS 12+). Artwork with title, artist, album, and progress bar. Auto-adapts to portrait/landscape. |
 | `album-wall` | A prominent current album with a gallery of recent albums from the selected zone. History persists across restarts and supports Roon and external sources. |
 | `boxset` | Detailed for box sets: each disc's own cover with the box set's cover under the details, a disc line ("Disc 3 · Sessions and Demos"), and a badge with the source and format ("Qobuz · FLAC 24-bit / 96 kHz"). Single-disc albums look like Detailed with the badge. No ratings or favorites. Not in the default tap cycle; read from Roon's internal library API. |
-| `album-gallery` | Covers-only mosaic using up to 12 recent albums. Square artwork repeats to fill a dense screen-wide grid; the viewport clips the outer tiles. |
+| `album-gallery` | A covers-only mosaic. Smaller collections use larger tiles instead of repeating covers. |
 | `vu` | Dedicated stereo needle meters with a compact artwork, track, progress, and DAC strip. |
 | `spectrum` | Dedicated 24-band spectrum analyzer with the same now-playing strip. |
 | `visualizer` | Audio-reactive scenes built around the album cover. |
@@ -176,21 +176,19 @@ Choose **VU** or **Spectrum** for a dedicated instrument with a now-playing stri
 
 ### Album Wall and Album Gallery
 
-Choose **Album wall** in screen configuration or open `/?layout=album-wall`.
-The server retains the 12 most recent distinct artist/album pairs for each zone,
-including the current album, in `DATA_DIR/album-history.json`. Consecutive tracks
-from one album share a single entry; returning to an older album moves it to the
-front. History gathers as the server observes playback, including when no display
-is connected. Paused/stopped updates and tracks without album metadata do not add
-entries. Missing or unavailable covers show placeholders.
+- **Album Wall** (`/?layout=album-wall`) keeps the current album and track details alongside recently played covers.
+- **Album Gallery** (`/?layout=album-gallery`) displays album covers only.
 
-Choose **Album gallery** or `/?layout=album-gallery` for a covers-only mosaic,
-without a header, captions, or badges. Each image stays intact within its square
-tile; the centered mosaic extends beyond the viewport so only the screen edges
-clip the outer covers. The arrangement adapts to screen shape and cycles shorter
-histories through at least 40 visual slots. Each distinct album appears once in
-accessible labels and hover titles; repeated visual tiles are hidden from
-assistive technology.
+Both layouts rotate covers and respect reduced motion on the web and Apple devices.
+The server records up to 120 distinct played albums per zone in
+`DATA_DIR/album-history.json`, even when no displays are connected. It does not
+scan the queue or library. Tracks share an entry when the album title matches
+and they share either an artist or an artwork key. Different titles stay
+separate in history, but displays show each cover only once.
+Persist both `DATA_DIR` and `ARTWORK_CACHE_DIR`
+to retain the history and its cached artwork across restarts.
+The 120-album limit applies only to the list. The shared artwork cache is not
+automatically pruned.
 
 Album Wall retains its artwork-derived backgrounds and metadata. Its track
 titles stop at three lines, with ellipsis for artist and album labels. Dynamic
