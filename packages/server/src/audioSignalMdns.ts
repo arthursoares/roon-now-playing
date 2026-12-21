@@ -24,6 +24,7 @@ interface AdvertisementLogger {
 interface AudioSignalMdnsOptions {
   listeningPort: number;
   advertisedPort?: string;
+  advertisedPortVariable?: 'MDNS_PORT' | 'AUDIO_SIGNAL_MDNS_PORT';
   platform?: NodeJS.Platform;
   environment?: NodeJS.ProcessEnv;
   spawnAdvertiser?: SpawnAdvertiser;
@@ -55,7 +56,8 @@ export function startAudioSignalMdns(options: AudioSignalMdnsOptions): AudioSign
   const platform = options.platform ?? process.platform;
   const port = parsePort(options.advertisedPort, options.listeningPort);
   if (port === null) {
-    options.logger.warn('Audio signal mDNS disabled: AUDIO_SIGNAL_MDNS_PORT must be an integer from 1 to 65535');
+    const variable = options.advertisedPortVariable ?? 'AUDIO_SIGNAL_MDNS_PORT';
+    options.logger.warn(`Audio signal mDNS disabled: ${variable} must be an integer from 1 to 65535`);
     return null;
   }
 

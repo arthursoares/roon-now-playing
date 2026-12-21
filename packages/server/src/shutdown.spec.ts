@@ -31,7 +31,7 @@ describe('server signal shutdown (real child process)', () => {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  async function start() {
+  async function start(env: NodeJS.ProcessEnv = {}, stubPublisher = false) {
     // Reserve an ephemeral port without depending on a fixed test port.
     const reservation = createServer();
     await new Promise<void>((resolve) => reservation.listen(0, '127.0.0.1', resolve));
@@ -39,10 +39,31 @@ describe('server signal shutdown (real child process)', () => {
     await new Promise<void>((resolve) => reservation.close(() => resolve()));
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'roon-shutdown-'));
     fs.writeFileSync(path.join(directory, 'client-names.json'), JSON.stringify({ screen: 'living-room', orphan: 'keep-me' }));
+    if (stubPublisher) {
+      for (const command of ['dns-sd', 'avahi-publish-service']) {
+        fs.writeFileSync(path.join(directory, command), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+      }
+    }
     output = '';
     child = spawn(process.execPath, ['--import', tsx, entry], {
       cwd: directory,
-      env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: directory, ROON_ENABLED: 'false', CODEX_ENABLED: 'false' },
+      env: {
+        ...process.env,
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        DATA_DIR: directory,
+        ROON_ENABLED: 'false',
+        CODEX_ENABLED: 'false',
+        LOG_LEVEL: 'info',
+        PATH: stubPublisher ? directory : process.env.PATH,
+        MDNS_ENABLED: undefined,
+        MDNS_PORT: undefined,
+        AUDIO_SIGNAL_ENABLED: undefined,
+        AUDIO_SIGNAL_TOKEN: undefined,
+        AUDIO_SIGNAL_MDNS: undefined,
+        AUDIO_SIGNAL_MDNS_PORT: undefined,
+        ...env,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     child.stderr!.on('data', (data) => { output += data.toString(); });
@@ -61,6 +82,52 @@ describe('server signal shutdown (real child process)', () => {
     });
     return port;
   }
+
+  describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('server DNS-SD startup', () => {
+    it.each([
+      { name: 'stays off by default even with the audio registry', env: { AUDIO_SIGNAL_ENABLED: 'true', MDNS_PORT: '8443' } },
+      { name: 'does not enable the legacy path without the audio registry', env: { AUDIO_SIGNAL_MDNS: 'true' } },
+      { name: 'requires the literal true opt-in', env: { MDNS_ENABLED: '1' } },
+      { name: 'uses the listening port without the audio registry', env: { MDNS_ENABLED: 'true' }, advertised: 'listening' },
+      { name: 'uses the explicit port override', env: { MDNS_ENABLED: 'true', MDNS_PORT: '8443' }, advertised: '8443' },
+      {
+        name: 'preserves the legacy token and port path',
+        env: { AUDIO_SIGNAL_TOKEN: 'test-token', AUDIO_SIGNAL_MDNS: 'true', AUDIO_SIGNAL_MDNS_PORT: '9443' },
+        advertised: '9443',
+      },
+      {
+        name: 'registers once with the explicit port when both paths are enabled',
+        env: {
+          MDNS_ENABLED: 'true', MDNS_PORT: '8443', AUDIO_SIGNAL_ENABLED: 'true',
+          AUDIO_SIGNAL_MDNS: 'true', AUDIO_SIGNAL_MDNS_PORT: '9443',
+        },
+        advertised: '8443',
+      },
+      {
+        name: 'preserves the legacy override if both paths are enabled without an explicit port',
+        env: { MDNS_ENABLED: 'true', AUDIO_SIGNAL_ENABLED: 'true', AUDIO_SIGNAL_MDNS: 'true', AUDIO_SIGNAL_MDNS_PORT: '9443' },
+        advertised: '9443',
+      },
+      {
+        name: 'identifies an invalid explicit port while keeping the server alive',
+        env: { MDNS_ENABLED: 'true', MDNS_PORT: '0' },
+        warning: 'MDNS_PORT must be an integer from 1 to 65535',
+      },
+    ])('$name', async ({ env, advertised, warning }) => {
+      const listeningPort = await start(env, true);
+      const registration = 'Starting audio signal mDNS advertisement for _roon-nowplay._tcp on port ';
+      if (advertised) {
+        const advertisedPort = advertised === 'listening' ? listeningPort : advertised;
+        await vi.waitFor(() => expect(output).toContain(`${registration}${advertisedPort}`));
+      }
+      if (warning) await vi.waitFor(() => expect(output).toContain(`mDNS disabled: ${warning}`));
+
+      const exited = new Promise((resolve) => child!.once('close', resolve));
+      child!.kill('SIGTERM');
+      expect(await exited).toBe(0);
+      expect(output.split(registration)).toHaveLength(advertised ? 2 : 1);
+    }, 10000);
+  });
 
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     for (const stubborn of [false, true]) {
