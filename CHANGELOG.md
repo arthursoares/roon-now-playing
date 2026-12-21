@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.14.0] - 2026-12-21
+
+### Added
+
+- Native iPad and Apple TV clients with Bonjour discovery or manual server setup (#77).
+- Album Wall and Album Gallery rotate covers every five seconds on the web, Apple TV and iPad. The current album stays pinned, and Reduce Motion stops rotation (#79).
+
+### Changed
+
+- The server remembers up to 120 played albums per zone, up from 12, and caches Roon artwork even when no display is connected. Displays show each cover only once (#79).
+- MilkDrop on Apple devices shuffles eight native presets, switching every 20 seconds with a 2.7-second crossfade (#78).
+
+### Fixed
+
+- Apple clients now show the selected visualizer scene, advance playback progress between updates and rotate facts at the configured interval (#78).
+
+### Update
+
+Use Docker image `ghcr.io/arthursoares/roon-now-playing:1.14.0`. Preserve `/app/config` and `/app/cache` with Docker volumes. The album limit does not cap artwork cache disk usage.
+
 ## [1.13.0] - 2026-12-20
 
 ### Added
