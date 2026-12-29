@@ -123,6 +123,7 @@ describe('VisualizerLayout', () => {
     signal?: AudioSignalFrame | null;
     currentTrack?: Track | null;
     artworkUrl?: string | null;
+    onArtworkError?: () => void;
   } = {}) {
     const scene = ref<VisualizerScene | null>(options.scene === undefined ? 'echo-bloom' : options.scene);
     const renderScale = ref(options.renderScale);
@@ -140,6 +141,7 @@ describe('VisualizerLayout', () => {
           isPlaying: playing.value,
           playback: { percent: ref(25), elapsed: ref('0:59'), duration: ref('3:57') },
           artworkUrl: artworkUrl.value,
+          onArtworkError: options.onArtworkError,
           zoneName: 'HiFi',
           background: 'black',
         });
@@ -438,7 +440,8 @@ describe('VisualizerLayout', () => {
 
   it('stays on the neutral cover when the next artwork fails to load', async () => {
     const images = installFakeImages();
-    const { artworkUrl, scene } = mount({ scene: 'echo-bloom', artworkUrl: '/api/artwork/first' });
+    const onArtworkError = vi.fn();
+    const { artworkUrl, scene } = mount({ scene: 'echo-bloom', artworkUrl: '/api/artwork/first', onArtworkError });
     await settle();
     images[0].onload?.();
     await settle();
@@ -448,6 +451,7 @@ describe('VisualizerLayout', () => {
     images[1].onerror?.();
     await settle();
     expect(engines[0].setCover).toHaveBeenLastCalledWith(null);
+    expect(onArtworkError).toHaveBeenCalledTimes(1); // the parent retries it
 
     // A scene change starts a new engine: it must not inherit the old album either.
     scene.value = 'liquid';
