@@ -7,6 +7,7 @@ import DynamicBackground from '../components/DynamicBackground.vue';
 import SignalPreview from '../components/SignalPreview.vue';
 import UpNext from '../components/UpNext.vue';
 import { PLAYBACK_CONTEXT } from '../composables/playbackContext';
+import { useArtworkRetry } from '../composables/useArtworkRetry';
 import { useColorExtraction } from '../composables/useColorExtraction';
 import { useBackgroundStyle } from '../composables/useBackgroundStyle';
 import { isDynamicBackground } from '../utils/backgrounds';
@@ -54,9 +55,11 @@ const disc = computed<DiscInfo | null>(() => {
   return lastDisc.value && lastDisc.value.album === albumIdentity.value ? lastDisc.value.disc : null;
 });
 
-const discArtworkUrl = computed(() =>
+const discSourceUrl = computed(() =>
   disc.value?.artworkKey ? `/api/artwork/${encodeURIComponent(disc.value.artworkKey)}` : null
 );
+// NowPlaying retries the album's own cover; the disc's cover is only known here.
+const { url: discArtworkUrl, onImageError: onDiscImageError } = useArtworkRetry(discSourceUrl);
 const mainArtworkUrl = computed(() => discArtworkUrl.value ?? props.artworkUrl);
 // The box set's own cover moves under the details once the disc's cover replaces it.
 const boxArtworkUrl = computed(() => (discArtworkUrl.value ? props.artworkUrl : null));
@@ -76,6 +79,7 @@ const usesDynamicBackground = computed(() => isDynamicBackground(props.backgroun
       ? { type: background, artworkUrl: mainArtworkUrl, palette, vibrantGradient }
       : { class: 'boxset-background' }"
     :style="backgroundStyle"
+    @error.capture="onDiscImageError"
   >
     <div class="boxset-layout" :class="{ 'has-box-cover': !!(track && boxArtworkUrl) }">
       <div class="artwork-container">

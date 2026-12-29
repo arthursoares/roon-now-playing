@@ -30,6 +30,10 @@ const props = defineProps<{
   background: BackgroundType;
 }>();
 
+const emit = defineEmits<{
+  'artwork-error': [];
+}>();
+
 /** Frame spacing while there is no live signal: the scene still decays to silence, just cheaply. */
 const IDLE_FRAME_MS = 90;
 const COVER_SIZE = 512;
@@ -115,7 +119,8 @@ async function loadCover(url: string | null): Promise<void> {
     signal.setPalette(paletteFromCanvas(canvas) ?? []);
     engine?.setCover(canvas);
   } catch {
-    // Stay on the neutral cover until the next artwork arrives.
+    // Stay on the neutral cover until a retry or the next artwork arrives.
+    if (token === coverToken && !unmounted) emit('artwork-error');
   }
 }
 

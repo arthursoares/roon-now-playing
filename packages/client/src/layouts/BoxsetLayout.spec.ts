@@ -126,4 +126,25 @@ describe('BoxsetLayout', () => {
     expect(host.querySelector('[data-testid="quality-badge"]')).toBeNull();
     expect(host.querySelector('[data-testid="disc-title"]')).toBeNull();
   });
+
+  it("retries the disc's cover after it fails to load", async () => {
+    const probes: Array<{ src: string; onload: (() => void) | null }> = [];
+    vi.stubGlobal('Image', class {
+      src = '';
+      onload: (() => void) | null = null;
+      constructor() { probes.push(this); }
+    });
+    try {
+      mount();
+      host.querySelector('img.artwork')!.dispatchEvent(new Event('error'));
+      window.dispatchEvent(new Event('online'));
+      const probe = probes.find(({ src }) => src === '/api/artwork/disc1?retry=1')!;
+      probe.onload?.();
+      await nextTick();
+      expect(src('img.artwork')).toBe('/api/artwork/disc1?retry=1');
+      expect(src('[data-testid="box-cover"]')).toBe('/api/artwork/box');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

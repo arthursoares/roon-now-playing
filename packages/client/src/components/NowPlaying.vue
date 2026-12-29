@@ -4,6 +4,7 @@ import type {
   Zone, NowPlaying as NowPlayingType, LayoutType, BackgroundType, RecentAlbum, VisualizerScene, VisualizerRenderScale,
 } from '@roon-screen-cover/shared';
 import { useNowPlaying } from '../composables/useNowPlaying';
+import { useArtworkRetry } from '../composables/useArtworkRetry';
 import type { PlaybackProgress } from '../utils/progress';
 import MinimalLayout from '../layouts/MinimalLayout.vue';
 import DetailedLayout from '../layouts/DetailedLayout.vue';
@@ -56,8 +57,9 @@ const {
   progress,
   currentTimeFormatted,
   durationFormatted,
-  artworkUrl,
+  artworkUrl: sourceArtworkUrl,
 } = useNowPlaying(() => props.nowPlaying);
+const { url: artworkUrl, markArtworkFailed, onImageError } = useArtworkRetry(sourceArtworkUrl);
 
 // Pass refs without reading them here: the fill and timestamps update independently.
 const playback: PlaybackProgress = {
@@ -126,6 +128,7 @@ onUnmounted(clearPendingClick);
     class="now-playing"
     @click="handleClick"
     @dblclick="handleDoubleClick"
+    @error.capture="onImageError"
   >
     <component
       :is="layoutComponent"
@@ -136,11 +139,11 @@ onUnmounted(clearPendingClick);
       :zone-name="zone.display_name"
       :background="background"
       v-bind="layout === 'album-wall' || layout === 'album-gallery'
-        ? { playback, albumHistory, galleryOnly: layout === 'album-gallery' }
+        ? { playback, albumHistory, galleryOnly: layout === 'album-gallery', onArtworkError: markArtworkFailed }
         : layout === 'vu' || layout === 'spectrum'
           ? { playback, kind: layout }
           : layout === 'visualizer'
-            ? { playback, scene, renderScale }
+            ? { playback, scene, renderScale, onArtworkError: markArtworkFailed }
             : layout === 'cover' || layout === 'fullscreen' ? {} : { playback }"
     />
   </div>
