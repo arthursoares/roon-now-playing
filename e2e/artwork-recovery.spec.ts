@@ -99,7 +99,13 @@ for (const layout of ['detailed', 'visualizer', 'album-gallery']) {
     await play('After', '#3c3');
     await expect.poll(() => documents, { timeout: 15_000 }).toBe(1);
     await expect.poll(() => loaded).toBeGreaterThan(loadedBefore);
-    if (layout !== 'album-gallery') await expect(page.getByRole('heading', { name: 'After' })).toBeVisible();
+    if (layout === 'album-gallery') {
+      await expect.poll(() => page.getByAltText(`After ${zone} by Sleeper`).evaluateAll((images) =>
+        images.some((image) => (image as HTMLImageElement).naturalWidth > 0),
+      )).toBe(true);
+    } else {
+      await expect(page.getByRole('heading', { name: 'After' })).toBeVisible();
+    }
     await page.waitForTimeout(4000);
     expect(documents).toBe(1);
   });
