@@ -386,8 +386,12 @@ describe('AlbumWallLayout wall rotation', () => {
     artworkUrl.value = '/api/artwork/hero-key?retry=1';
     await nextTick();
     await nextTick();
-    expect(tile('hero-key')).not.toBeNull();
+    expect(tile('hero-key')).toBeNull(); // the plain URL may still be failing
+    expect(tile('hero-key?retry=1')).not.toBeNull();
     expect(tile('previous-key')).toBeNull();
+
+    tile('hero-key?retry=1')!.dispatchEvent(new Event('error'));
+    expect(onArtworkError).toHaveBeenCalledTimes(2);
     app.unmount();
   });
 

@@ -33,7 +33,8 @@ for (const layout of ['detailed', 'cover', 'fullscreen', 'basic', 'facts-columns
     let offline = true;
     let failures = 0;
     await page.route('**/api/artwork/**', (route) => {
-      if (!offline) return route.continue();
+      // The first URL keeps failing, as a cached failure would: only a retry may succeed.
+      if (!offline && route.request().url().includes('?retry=')) return route.continue();
       failures++;
       return route.abort('internetdisconnected');
     });

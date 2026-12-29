@@ -49,7 +49,7 @@ export function useArtworkRetry(source: Readonly<Ref<string | null>>) {
     };
     const onFailure = () => {
       scheduleRetry();
-      if (attempt >= PAGE_CHECK_ATTEMPT) void reloadIfPageNetworkIsDead(() => failing);
+      if (attempt >= PAGE_CHECK_ATTEMPT) void reloadIfPageNetworkIsDead(() => failing && source.value === current);
     };
     probe.onerror = onFailure;
     timer = setTimeout(onFailure, PROBE_TIMEOUT_MS);

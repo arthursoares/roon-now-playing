@@ -115,6 +115,20 @@ describe('useArtworkRetry', () => {
     app.mount(host);
   });
 
+  it('does not let a check for an earlier cover act on a later failure', async () => {
+    fail();
+    window.dispatchEvent(new Event('online'));
+    probes[0].onerror?.();
+    window.dispatchEvent(new Event('online'));
+    probes[1].onerror?.();
+    const earlier = vi.mocked(reloadIfPageNetworkIsDead).mock.lastCall![0];
+    source.value = '/api/artwork/b';
+    await nextTick();
+    fail();
+    expect(vi.getTimerCount()).toBe(1);
+    expect(earlier()).toBe(false);
+  });
+
   it('drops a pending retry when the artwork changes', async () => {
     fail();
     vi.advanceTimersByTime(1000);

@@ -92,7 +92,10 @@ function scheduleArtworkRetry(): void {
 }
 
 function recentArtworkUrl(album: RecentAlbum): string | null {
-  return album.artwork_key ? `/api/artwork/${album.artwork_key}` : null;
+  if (!album.artwork_key) return null;
+  const url = `/api/artwork/${album.artwork_key}`;
+  // Once a failed cover loads again, use the URL that loaded rather than the one that failed.
+  return props.artworkUrl?.startsWith(`${url}?`) ? props.artworkUrl : url;
 }
 
 function hasArtwork(album: RecentAlbum): boolean {
@@ -149,7 +152,7 @@ const rootBindings = computed(() => usesDynamicBackground.value
 // New live artwork earns a fresh attempt; fallbacks never reset this, so it cannot loop.
 watch(() => props.artworkUrl, (url) => {
   failedHeroUrls.value = new Set();
-  // A retry URL means this cover loads again, so its gallery tile can return.
+  // A retry URL means this cover loads again, so its tile can return.
   const key = props.track?.artwork_key;
   if (!key || !failedArtworkKeys.value.has(key) || !url?.startsWith(`/api/artwork/${key}?`)) return;
   const failed = new Set(failedArtworkKeys.value);
