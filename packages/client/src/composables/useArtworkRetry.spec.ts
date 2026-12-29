@@ -20,6 +20,7 @@ describe('useArtworkRetry', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     probes.length = 0;
+    vi.mocked(reloadIfPageNetworkIsDead).mockClear();
     vi.stubGlobal('Image', class extends FakeImage {
       constructor() {
         super();
@@ -85,6 +86,33 @@ describe('useArtworkRetry', () => {
     vi.advanceTimersByTime(2000);
     probes[1].onerror?.();
     expect(reloadIfPageNetworkIsDead).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up on a hung attempt and keeps retrying', () => {
+    fail();
+    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(30_000);
+    expect(probes[0].onload).toBeNull();
+    vi.advanceTimersByTime(2000);
+    expect(probes).toHaveLength(2);
+  });
+
+  it.each([
+    ['the artwork changes', () => { source.value = '/api/artwork/b'; }],
+    ['the display unmounts', () => app.unmount()],
+  ])('no longer needs a page reload once %s', (_name, end) => {
+    fail();
+    window.dispatchEvent(new Event('online'));
+    probes[0].onerror?.();
+    window.dispatchEvent(new Event('online'));
+    probes[1].onerror?.();
+    const stillNeeded = vi.mocked(reloadIfPageNetworkIsDead).mock.lastCall![0];
+    expect(stillNeeded()).toBe(true);
+    end();
+    expect(stillNeeded()).toBe(false);
+    app.unmount();
+    app = createApp({ render: () => null });
+    app.mount(host);
   });
 
   it('drops a pending retry when the artwork changes', async () => {

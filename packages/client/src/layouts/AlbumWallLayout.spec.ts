@@ -355,6 +355,42 @@ describe('AlbumWallLayout wall rotation', () => {
     app.unmount();
   });
 
+  it('reports a failed current gallery tile and restores it once the cover loads again', async () => {
+    const artworkUrl = ref('/api/artwork/hero-key');
+    const onArtworkError = vi.fn();
+    const host = document.createElement('div');
+    const app = createApp({
+      render: () => h(AlbumWallLayout, {
+        track,
+        state: 'playing',
+        isPlaying: true,
+        playback: playback(25, '1:00'),
+        artworkUrl: artworkUrl.value,
+        zoneName: 'Living Room',
+        background: 'black',
+        albumHistory: [history[1]],
+        galleryOnly: true,
+        onArtworkError,
+      }),
+    });
+    app.mount(host);
+    const tile = (key: string) => host.querySelector(`.cover-face-in img[src="/api/artwork/${key}"]`);
+
+    tile('previous-key')!.dispatchEvent(new Event('error'));
+    expect(onArtworkError).not.toHaveBeenCalled();
+    tile('hero-key')!.dispatchEvent(new Event('error'));
+    expect(onArtworkError).toHaveBeenCalledTimes(1);
+    await nextTick();
+    expect(tile('hero-key')).toBeNull();
+
+    artworkUrl.value = '/api/artwork/hero-key?retry=1';
+    await nextTick();
+    await nextTick();
+    expect(tile('hero-key')).not.toBeNull();
+    expect(tile('previous-key')).toBeNull();
+    app.unmount();
+  });
+
   it('retries failed covers about a minute later with one shared timer', async () => {
     vi.useFakeTimers();
     // Hold the rotation still so the same tiles can be compared across the minute.

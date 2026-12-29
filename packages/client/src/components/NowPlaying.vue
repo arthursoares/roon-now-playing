@@ -139,7 +139,7 @@ onUnmounted(clearPendingClick);
       :zone-name="zone.display_name"
       :background="background"
       v-bind="layout === 'album-wall' || layout === 'album-gallery'
-        ? { playback, albumHistory, galleryOnly: layout === 'album-gallery' }
+        ? { playback, albumHistory, galleryOnly: layout === 'album-gallery', onArtworkError: markArtworkFailed }
         : layout === 'vu' || layout === 'spectrum'
           ? { playback, kind: layout }
           : layout === 'visualizer'

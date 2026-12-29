@@ -4,6 +4,8 @@ import { reloadIfPageNetworkIsDead } from '../utils/pageNetwork';
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000, 30_000];
 /** One failed retry may be a blip; from the second, check whether the page itself is broken. */
 const PAGE_CHECK_ATTEMPT = 2;
+/** Longer than the server waits for Roon, so only a hung request reaches it. */
+const PROBE_TIMEOUT_MS = 30_000;
 
 /**
  * Browsers never reload a failed <img> whose URL stays the same, and the server
@@ -45,10 +47,12 @@ export function useArtworkRetry(source: Readonly<Ref<string | null>>) {
       failing = false;
       recovered.value = { source: current, url: candidate };
     };
-    probe.onerror = () => {
+    const onFailure = () => {
       scheduleRetry();
-      if (attempt >= PAGE_CHECK_ATTEMPT) void reloadIfPageNetworkIsDead();
+      if (attempt >= PAGE_CHECK_ATTEMPT) void reloadIfPageNetworkIsDead(() => failing);
     };
+    probe.onerror = onFailure;
+    timer = setTimeout(onFailure, PROBE_TIMEOUT_MS);
     probe.src = candidate;
   }
 
@@ -82,6 +86,7 @@ export function useArtworkRetry(source: Readonly<Ref<string | null>>) {
   });
   onUnmounted(() => {
     cancelPending();
+    failing = false;
     window.removeEventListener('online', onWake);
     document.removeEventListener('visibilitychange', onWake);
   });

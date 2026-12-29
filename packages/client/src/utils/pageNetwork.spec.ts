@@ -4,7 +4,7 @@ import { reloadIfPageNetworkIsDead } from './pageNetwork';
 describe('reloadIfPageNetworkIsDead', () => {
   const reload = vi.fn();
   const fetchMock = vi.fn();
-  let frameBody: string | null;
+  const frameFetch = vi.fn();
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -13,12 +13,10 @@ describe('reloadIfPageNetworkIsDead', () => {
     fetchMock.mockReset().mockRejectedValue(new TypeError('Failed to fetch'));
     vi.stubGlobal('fetch', fetchMock);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    frameBody = '{"status":"ok"}';
+    frameFetch.mockReset().mockResolvedValue({ json: async () => ({ status: 'ok' }) });
     vi.spyOn(document.body, 'appendChild').mockImplementation((node) => {
       const frame = node as unknown as HTMLIFrameElement;
-      Object.defineProperty(frame, 'contentDocument', {
-        value: frameBody === null ? null : { body: { textContent: frameBody } },
-      });
+      Object.defineProperty(frame, 'contentWindow', { value: { fetch: frameFetch } });
       queueMicrotask(() => frame.onload?.(new Event('load')));
       return node;
     });
@@ -31,28 +29,46 @@ describe('reloadIfPageNetworkIsDead', () => {
   });
 
   it('reloads when only a new document can reach the server', async () => {
-    await reloadIfPageNetworkIsDead(reload);
+    await reloadIfPageNetworkIsDead(() => true, reload);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('does not reload while the page can still make requests', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503 });
-    await reloadIfPageNetworkIsDead(reload);
+    await reloadIfPageNetworkIsDead(() => true, reload);
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it.each([['an error page', null], ['a login page', 'Sign in']])('does not reload onto %s', async (_name, body) => {
-    frameBody = body;
-    await reloadIfPageNetworkIsDead(reload);
+  it.each([
+    ['an error page', () => { throw new DOMException('Blocked', 'SecurityError'); }],
+    ['a login page', async () => ({ json: async () => { throw new SyntaxError('not JSON'); } })],
+    ['a server or blocker that refuses new documents too', async () => { throw new TypeError('Failed to fetch'); }],
+  ])('does not reload onto %s', async (_name, answer) => {
+    frameFetch.mockImplementation(answer);
+    await reloadIfPageNetworkIsDead(() => true, reload);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does not reload when the server was only restarting', async () => {
+    fetchMock.mockReset().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ ok: true });
+    await reloadIfPageNetworkIsDead(() => true, reload);
+    expect(frameFetch).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does not reload once the cover that failed is no longer needed', async () => {
+    await reloadIfPageNetworkIsDead(() => false, reload);
+    expect(reload).not.toHaveBeenCalled();
+    await reloadIfPageNetworkIsDead(() => true, reload);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('does not reload in a loop, but can recover again later', async () => {
-    await reloadIfPageNetworkIsDead(reload);
-    await reloadIfPageNetworkIsDead(reload);
+    await reloadIfPageNetworkIsDead(() => true, reload);
+    await reloadIfPageNetworkIsDead(() => true, reload);
     expect(reload).toHaveBeenCalledTimes(1);
     vi.setSystemTime(Date.now() + 11 * 60_000);
-    await reloadIfPageNetworkIsDead(reload);
+    await reloadIfPageNetworkIsDead(() => true, reload);
     expect(reload).toHaveBeenCalledTimes(2);
   });
 });

@@ -43,6 +43,10 @@ const props = withDefaults(defineProps<{
   galleryOnly: false,
 });
 
+const emit = defineEmits<{
+  'artwork-error': [];
+}>();
+
 const backgroundRef = computed(() => props.galleryOnly ? 'black' : props.background);
 const usesDynamicBackground = computed(() => !props.galleryOnly && isDynamicBackground(props.background));
 const rootComponent = computed(() => usesDynamicBackground.value ? DynamicBackground : 'div');
@@ -99,6 +103,8 @@ function markArtworkFailed(album: RecentAlbum): void {
   if (!album.artwork_key || failedArtworkKeys.value.has(album.artwork_key)) return;
   failedArtworkKeys.value = new Set(failedArtworkKeys.value).add(album.artwork_key);
   scheduleArtworkRetry();
+  // A tile may leave the page before its error fires, and then no ancestor hears it.
+  if (album.artwork_key === props.track?.artwork_key) emit('artwork-error');
 }
 
 // Album Wall: the current album is the hero; earlier albums rotate through
@@ -141,8 +147,14 @@ const rootBindings = computed(() => usesDynamicBackground.value
 );
 
 // New live artwork earns a fresh attempt; fallbacks never reset this, so it cannot loop.
-watch(() => props.artworkUrl, () => {
+watch(() => props.artworkUrl, (url) => {
   failedHeroUrls.value = new Set();
+  // A retry URL means this cover loads again, so its gallery tile can return.
+  const key = props.track?.artwork_key;
+  if (!key || !failedArtworkKeys.value.has(key) || !url?.startsWith(`/api/artwork/${key}?`)) return;
+  const failed = new Set(failedArtworkKeys.value);
+  failed.delete(key);
+  failedArtworkKeys.value = failed;
 });
 
 // Album Gallery: one tile per album with artwork, current album pinned first.

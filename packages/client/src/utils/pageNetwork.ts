@@ -13,7 +13,8 @@ function pageRequestsFail(): Promise<boolean> {
   });
 }
 
-function newDocumentReachesServer(): Promise<boolean> {
+/** The new document must fetch too: a content blocker would stop both, a dead page only its own. */
+function newDocumentCanFetch(): Promise<boolean> {
   return new Promise((resolve) => {
     const frame = document.createElement('iframe');
     const finish = (reachable: boolean) => {
@@ -25,13 +26,14 @@ function newDocumentReachesServer(): Promise<boolean> {
     const timer = setTimeout(() => finish(false), CHECK_TIMEOUT_MS);
     frame.onload = () => {
       // An error or login page must not count, or the reload would land on it.
-      let body = '';
       try {
-        body = frame.contentDocument?.body?.textContent ?? '';
+        frame.contentWindow!.fetch(HEALTH_URL, { cache: 'no-store' })
+          .then((response) => response.json())
+          .then((health) => finish(health?.status === 'ok'))
+          .catch(() => finish(false));
       } catch {
-        // Cross-origin: not our server's answer.
+        finish(false); // Cross-origin: not our server's answer.
       }
-      finish(/"status"\s*:\s*"ok"/.test(body));
     };
     frame.style.display = 'none';
     frame.src = `${HEALTH_URL}?page-check=${Date.now()}`;
@@ -54,13 +56,18 @@ function claimReload(): boolean {
  * After days on screen, Chromium can cancel every request a page makes
  * (net::ERR_ABORTED) while its WebSocket and any new document still work, so
  * titles update but covers never load again. Only a reload repairs the page.
- * Reloads when a new document reaches the server and this one cannot.
+ * Reloads when a new document reaches the server and this one cannot, before or
+ * after: the second look rules out a server that came back between the checks.
  */
-export async function reloadIfPageNetworkIsDead(reload = () => window.location.reload()): Promise<void> {
+export async function reloadIfPageNetworkIsDead(
+  stillNeeded: () => boolean,
+  reload = () => window.location.reload(),
+): Promise<void> {
   if (checking || typeof fetch === 'undefined') return;
   checking = true;
   try {
-    if (await pageRequestsFail() && await newDocumentReachesServer() && claimReload()) {
+    if (await pageRequestsFail() && await newDocumentCanFetch() && await pageRequestsFail()
+      && stillNeeded() && claimReload()) {
       console.warn('[Network] This page can no longer make requests; reloading');
       reload();
     }

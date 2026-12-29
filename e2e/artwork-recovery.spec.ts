@@ -5,7 +5,7 @@ const serverUrl = process.env.E2E_SERVER_URL ?? 'http://localhost:3000';
 
 // A cover requested while the device sleeps fails, and the server replays the
 // same artwork key afterwards, so only the client can notice and try again.
-for (const layout of ['detailed', 'cover', 'fullscreen', 'basic', 'facts-columns', 'boxset', 'album-wall']) {
+for (const layout of ['detailed', 'cover', 'fullscreen', 'basic', 'facts-columns', 'boxset', 'album-wall', 'album-gallery']) {
   test(`${layout} recovers a cover that failed while the network was down`, async ({ page }) => {
     await expect.poll(async () => {
       try { return (await page.request.get(`${serverUrl}/api/health`)).status(); }
@@ -50,7 +50,7 @@ for (const layout of ['detailed', 'cover', 'fullscreen', 'basic', 'facts-columns
 
 // Seen on a Chromium kiosk after days on screen: the page's own requests are all
 // cancelled, while its WebSocket and any new document still reach the server.
-for (const layout of ['detailed', 'visualizer']) {
+for (const layout of ['detailed', 'visualizer', 'album-gallery']) {
   test(`${layout} reloads a page that can no longer make requests`, async ({ page }) => {
     const zone = `dead-page-${randomUUID()}`;
     const play = async (title: string, color: string) => {
@@ -75,18 +75,19 @@ for (const layout of ['detailed', 'visualizer']) {
       catch { return 0; }
     }).toBe(200);
     await play('Before', '#c33');
+    let loaded = 0;
+    page.on('response', (response) => {
+      if (response.url().includes('/api/artwork/') && response.ok()) loaded++;
+    });
     await page.goto(`/?layout=${layout}&scene=led-ladder&zone=${zone}`);
-    await expect(page.getByRole('heading', { name: 'Before' })).toBeVisible();
+    await expect.poll(() => loaded).toBeGreaterThan(0);
 
     let dead = true;
     let documents = 0;
     page.on('request', (request) => {
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) { dead = false; documents++; }
     });
-    const covers: number[] = [];
-    page.on('response', (response) => {
-      if (response.url().includes('/api/artwork/')) covers.push(response.status());
-    });
+    const loadedBefore = loaded;
     await page.route('**/api/**', (route) => {
       const request = route.request();
       return dead && !request.isNavigationRequest() && request.frame() === page.mainFrame()
@@ -96,8 +97,8 @@ for (const layout of ['detailed', 'visualizer']) {
 
     await play('After', '#3c3');
     await expect.poll(() => documents, { timeout: 15_000 }).toBe(1);
-    await expect(page.getByRole('heading', { name: 'After' })).toBeVisible();
-    await expect.poll(() => covers).toContain(200);
+    await expect.poll(() => loaded).toBeGreaterThan(loadedBefore);
+    if (layout !== 'album-gallery') await expect(page.getByRole('heading', { name: 'After' })).toBeVisible();
     await page.waitForTimeout(4000);
     expect(documents).toBe(1);
   });
